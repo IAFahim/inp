@@ -4,6 +4,12 @@ A fixed-tick input library for .NET games and Unity Entities. One input source c
 
 **Start with the [production plan](PLAN.md) or run the [five-attack example](samples/Standalone/Program.cs).** The example moves an actor two units per attack. A window opens after the fifth press, recognizes the buffered sequence and requests a finisher. Rewinding and removing that press changes the destination and cancels the finisher.
 
+## Try it in Unity
+
+In [Studio](https://github.com/IAFahim/studio), choose **Studio → Build Input Lab**, then press **Play**. Press **J** followed by **K**. Watch the history turn gray as the combo claims both presses. Press **C** twice and **P** once to send the move to 100 units.
+
+For a different Unity project, install [the base package](Packages/com.iafahim.inp/package.json) from disk. Choose **GameObject → inp → Input session** to create an editable action map, bindings, checks, a session and a local seat. Read the generated signals in your own host. See the [Unity walkthrough](docs/unity.md) for the details.
+
 ## Run without Unity
 
 Use a .NET 10 SDK. The library targets both .NET Standard 2.1 and .NET 10. These commands run from the repository root and require no other game library.

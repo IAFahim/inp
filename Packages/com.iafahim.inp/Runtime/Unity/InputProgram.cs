@@ -17,6 +17,8 @@ namespace Inp.UnityHost
     [Serializable]
     public struct InputCheck
     {
+        [Tooltip("Name shown in the check list. Simulation uses the numeric rule ID.")]
+        public string Name;
         public Rule Rule;
         [Tooltip("Ordered steps. Use a gap or span flag to constrain time in simulation ticks.")]
         public Step[] Sequence;
@@ -60,7 +62,8 @@ namespace Inp.UnityHost
                 if (rule.Route < -1 || rule.Route >= Limits.Routes || (uint)rule.Slot >= (uint)Limits.Rules ||
                     rule.Start < 0 || (rule.End != 0 && rule.End <= rule.Start) ||
                     (uint)rule.Lookback >= (uint)Limits.HistoryTicks || rule.Consume > 1 ||
-                    rule.RepeatTicks < 0 || rule.Group < 0 || rule.DeferTicks < 0 || rule.DeferTicks > rule.Lookback)
+                    rule.RepeatTicks < 0 || rule.Group < 0 || rule.DeferTicks < 0 || rule.DeferTicks > rule.Lookback ||
+                    rule.Fire > Fire.OnRise || rule.Outcome > Outcome.Aim)
                     return $"Check {i} has an invalid route, slot, window, group or timing.";
                 var sequence = Checks[i].Sequence;
                 fixed (Step* steps = sequence)
@@ -79,7 +82,8 @@ namespace Inp.UnityHost
                 Block block = Blocks[i];
                 if (block.Route < -1 || block.Route >= Limits.Routes || block.Action < -1 ||
                     block.Action >= Limits.Actions || block.Start < 0 || (block.End != 0 && block.End <= block.Start) ||
-                    (block.Kind == BlockKind.Provide && block.Value.Action >= Limits.Actions) ||
+                    block.Kind > BlockKind.Takeover ||
+                    (block.Kind == BlockKind.Provide && (block.Value.Action >= Limits.Actions || block.Value.Phase > Phase.Cancel)) ||
                     (block.Kind == BlockKind.Reset && (uint)block.Slot >= (uint)Limits.Rules))
                     return $"Block {i} has an invalid route, action, slot or window.";
             }

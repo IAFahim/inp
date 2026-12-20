@@ -2,6 +2,32 @@
 
 Install the local package by selecting `Packages/com.iafahim.inp/package.json` with Package Manager’s **Install package from disk**. Use Unity 7 with the Input System enabled in Player Settings. The package declares Entities, Collections, Burst and Input System dependencies. The simulation assembly `Inp` also builds in plain .NET. The adapter assembly is `Inp.Unity`, with types in `Inp.UnityHost`.
 
+## Start with working controls
+
+Choose **GameObject → inp → Input session** in an open scene. The command adds one GameObject with Input Session and Input Seat already connected. It creates or reuses **Assets/Input Starter**. Choose **Tools → inp → Create starter controls** for just the assets. Both commands keep existing assets, including your edits.
+
+| Asset | What to edit |
+|---|---|
+| Controls.inputactions | Keyboard and gamepad bindings. Change the binding path on the desired action. |
+| Bindings | Drag Input Action references to the logical action IDs. IDs 0, 1 and 2 mean Light, Heavy and Guard in the starter program. |
+| Moves | Open Checks. Each name expands to its rule and ordered steps. Choose a check type to see only its relevant options. The summary shows priority order, IDs or names, timing constraints and outcomes. |
+
+The starter generates input signals for your game. The separate [Studio](https://github.com/IAFahim/studio) project provides the visual example. Choose **Studio → Build Input Lab**, then Play. **Studio → Demos → inp** gives shortcuts to the same scene and its editable assets in **Assets/Input Lab**.
+
+| Try | Default input | Result in Input Lab |
+|---|---|---|
+| Rising strike | J then K within 30 ticks | The two presses are consumed. |
+| Flurry | J three times within 45 ticks | The three presses are consumed. |
+| Counter | Hold Left Shift and press K | The guard must already be held when K arrives. |
+| Switch | C | Cycle between two fighters and a squad. A new binding starts with fresh history. |
+| Clear | X | Prior events become ineligible on the next step. |
+| Block | B | Suppress attacks for the duration in Lab Settings. |
+| Show combo | P | A scripted takeover supplies Light and Heavy through the same checks. |
+
+On a gamepad use west, north and left shoulder for Light, Heavy and Guard. Right shoulder switches targets. D-pad down, left and up clear, block and demonstrate. The scene also provides clickable controls. Its Guard button toggles the held state. The demo interprets the starter rule IDs. Keep those IDs when tuning the supplied moves. A custom host can interpret them differently.
+
+To test a designer edit, stop Play, open **Moves → Checks → Rising strike → Sequence** and change the second step's maximum gap from 30 to 4. The supplied move spaces its attacks 14 ticks apart, so **P** now ends with a Heavy. Restore the gap to 30 and it ends with Rising strike. If increasing the gap beyond the check's Lookback, also extend Lookback and retain enough history.
+
 ## Build a two-button combo
 
 1. Create an Input Actions asset. Give its gameplay map two **Button** actions, Light and Heavy. Use the default press behavior. Put keyboard and gamepad bindings for the same move on the same action.

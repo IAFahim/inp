@@ -1,5 +1,6 @@
 ﻿using UnityEditor;
 using UnityEngine;
+using System.Linq;
 
 namespace Inp.UnityHost.Editor
 {
@@ -16,10 +17,13 @@ namespace Inp.UnityHost.Editor
             else
             {
                 EditorGUILayout.LabelField("Simulation memory", EditorUtility.FormatBytes(World.Bytes(program.Limits)));
-                foreach (var check in program.Checks)
+                EditorGUILayout.LabelField("Checks in priority order", EditorStyles.boldLabel);
+                foreach (var check in program.Checks.OrderBy(x => x.Rule.Priority).ThenBy(x => x.Rule.Slot))
                 {
                     string text = string.Join(" → ", System.Array.ConvertAll(check.Sequence, Describe));
-                    EditorGUILayout.LabelField($"#{check.Rule.Id}   {text}   →   {check.Rule.Outcome} {check.Rule.Argument}", EditorStyles.wordWrappedLabel);
+                    string title = string.IsNullOrEmpty(check.Name) ? $"#{check.Rule.Id}" : check.Name;
+                    string gate = check.Rule.Window == 0 ? "" : $"   Window {check.Rule.Window}";
+                    EditorGUILayout.LabelField($"{title}    {text}   →   {check.Rule.Outcome} {check.Rule.Argument}{gate}", EditorStyles.wordWrappedLabel);
                 }
             }
         }
@@ -27,7 +31,11 @@ namespace Inp.UnityHost.Editor
         static string Describe(Step step)
         {
             if (step.Kind == StepKind.Chord) return $"hold {step.Qualifier} + press {step.Action}";
-            return $"{step.Kind} {step.Action}";
+            string label = $"{step.Kind} {step.Action}";
+            if ((step.Flags & StepFlags.Negated) != 0) label = "Exclude " + label;
+            if ((step.Flags & StepFlags.Gap) != 0) label += $" (gap {step.MinGap}–{step.MaxGap} ticks)";
+            if ((step.Flags & StepFlags.Span) != 0) label += $" (span ≤ {step.MaxSpan} ticks)";
+            return label;
         }
     }
 

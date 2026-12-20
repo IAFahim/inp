@@ -7,7 +7,7 @@ git -C ../studio submodule update --init libs/bond libs/sv libs/tl libs/grid-inf
 dotnet run --project samples/Studio -c Release
 ```
 
-For another location, supply an absolute path with `-p:StudioRoot=/path/to/studio`. The sample is an optional host outside the standalone inp solution. Its project references Studio's own source projects, including the dependencies of `Sv.Bond`. It links Bond's test helper to assemble a small playable Timeline library, loads the real Lego pack and uses its generated sv kernels.
+The project detects both a neighboring Studio checkout and its own location under `studio/libs/inp`. From the Studio root after `./s i`, run `dotnet run --project libs/inp/samples/Studio -c Release`. For another location, supply an absolute path with `-p:StudioRoot=/path/to/studio`. The sample is an optional host outside the standalone inp solution. Its project references Studio's own source projects, including the dependencies of `Sv.Bond`. It links Bond's test helper to assemble a small playable Timeline library, loads the real Lego pack and uses its generated sv kernels.
 
 ## Follow a correction
 

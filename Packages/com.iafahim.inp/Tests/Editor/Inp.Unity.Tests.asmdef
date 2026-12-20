@@ -1,6 +1,6 @@
 ﻿{
   "name": "Inp.Unity.Tests",
-  "references": ["Inp", "Inp.Unity", "Unity.Burst", "Unity.Collections", "Unity.Entities", "Unity.InputSystem", "Unity.InputSystem.TestFramework", "UnityEngine.TestRunner", "UnityEditor.TestRunner"],
+  "references": ["Inp", "Inp.Unity", "Inp.Unity.Editor", "Unity.Burst", "Unity.Collections", "Unity.Entities", "Unity.InputSystem", "Unity.InputSystem.TestFramework", "UnityEngine.TestRunner", "UnityEditor.TestRunner"],
   "includePlatforms": ["Editor"],
   "overrideReferences": true,
   "precompiledReferences": ["nunit.framework.dll"],
