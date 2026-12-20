@@ -1,0 +1,5 @@
+{
+  "name": "Inp.Timeline",
+  "references": ["Inp", "Inp.Unity", "Tl.Core", "Tl.Unity", "Unity.Burst", "Unity.Collections", "Unity.Entities"],
+  "allowUnsafeCode": true
+}

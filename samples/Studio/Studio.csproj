@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <StudioRoot Condition="'$(StudioRoot)' == '' and Exists('$(MSBuildThisFileDirectory)../../../../libs/bond/src/Sv.Bond/Sv.Bond.csproj')">$(MSBuildThisFileDirectory)../../../..</StudioRoot>
+    <StudioRoot Condition="'$(StudioRoot)' == ''">$(MSBuildThisFileDirectory)../../../studio</StudioRoot>
+    <Libraries>$(StudioRoot)/libs</Libraries>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/Inp/Inp.csproj" />
+    <ProjectReference Include="$(Libraries)/bond/src/Sv.Bond/Sv.Bond.csproj" />
+    <ProjectReference Include="$(Libraries)/bond/src/Bond.Gen/Bond.Gen.csproj" />
+    <ProjectReference Include="$(Libraries)/sv/tests/Sv.Kernels.Lego/Sv.Kernels.Lego.csproj" />
+    <Compile Include="$(Libraries)/bond/tests/Bond.Integration.Tests/TestArenaHelper.cs" Link="TestArenaHelper.cs" />
+    <Content Include="$(Libraries)/sv/packs/lego/*.sv.json" Link="lego/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="$(Libraries)/bond/packs/lego/speak.bond.json" Link="speak.bond.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <Target Name="CheckStudio" BeforeTargets="PrepareForBuild">
+    <Error Condition="!Exists('$(Libraries)/bond/src/Sv.Bond/Sv.Bond.csproj')"
+           Text="Initialize Studio's library submodules and pass -p:StudioRoot=PATH to the Studio checkout." />
+  </Target>
+</Project>

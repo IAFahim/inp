@@ -1,0 +1,17 @@
+**/bin/
+**/obj/
+**/TestResults/
+.vs/
+.idea/
+Library/
+Temp/
+Logs/
+UserSettings/
+*.user
+*.csproj.user
+*.gen.csproj
+*.gen.props
+*.sln
+*.log
+*.tmp
+*.DotSettings.user

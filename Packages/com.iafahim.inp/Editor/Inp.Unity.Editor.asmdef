@@ -1,0 +1,5 @@
+﻿{
+  "name": "Inp.Unity.Editor",
+  "references": ["Inp", "Inp.Unity", "Unity.Entities", "Unity.InputSystem"],
+  "includePlatforms": ["Editor"]
+}

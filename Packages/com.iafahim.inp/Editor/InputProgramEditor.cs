@@ -1,0 +1,77 @@
+﻿using UnityEditor;
+using UnityEngine;
+
+namespace Inp.UnityHost.Editor
+{
+    [CustomEditor(typeof(InputProgram))]
+    public sealed class InputProgramEditor : UnityEditor.Editor
+    {
+        public override void OnInspectorGUI()
+        {
+            EditorGUILayout.HelpBox("Seat and action numbers begin at 0. Generations begin at 1. Use route −1 for all routes. Start is inclusive, End is exclusive and 0 leaves the window open. Window 0 uses these ticks directly.", MessageType.Info);
+            DrawDefaultInspector();
+            var program = (InputProgram)target;
+            string error = program.Validate();
+            if (error != null) EditorGUILayout.HelpBox(error, MessageType.Error);
+            else
+            {
+                EditorGUILayout.LabelField("Simulation memory", EditorUtility.FormatBytes(World.Bytes(program.Limits)));
+                foreach (var check in program.Checks)
+                {
+                    string text = string.Join(" → ", System.Array.ConvertAll(check.Sequence, Describe));
+                    EditorGUILayout.LabelField($"#{check.Rule.Id}   {text}   →   {check.Rule.Outcome} {check.Rule.Argument}", EditorStyles.wordWrappedLabel);
+                }
+            }
+        }
+
+        static string Describe(Step step)
+        {
+            if (step.Kind == StepKind.Chord) return $"hold {step.Qualifier} + press {step.Action}";
+            return $"{step.Kind} {step.Action}";
+        }
+    }
+
+    [CustomPropertyDrawer(typeof(Rule))]
+    public sealed class RuleDrawer : PropertyDrawer
+    {
+        public override float GetPropertyHeight(SerializedProperty property, GUIContent label)
+        {
+            float line = EditorGUIUtility.singleLineHeight + EditorGUIUtility.standardVerticalSpacing;
+            if (!property.isExpanded) return line;
+            int count = 1;
+            foreach (SerializedProperty child in property)
+                if (child.name != "FirstStep" && child.name != "StepCount") count++;
+            return count * line;
+        }
+
+        public override void OnGUI(Rect area, SerializedProperty property, GUIContent label)
+        {
+            EditorGUI.BeginProperty(area, label, property);
+            area.height = EditorGUIUtility.singleLineHeight;
+            property.isExpanded = EditorGUI.Foldout(area, property.isExpanded, label, true);
+            if (property.isExpanded)
+            {
+                EditorGUI.indentLevel++;
+                foreach (SerializedProperty child in property)
+                {
+                    if (child.name == "FirstStep" || child.name == "StepCount") continue;
+                    area.y += area.height + EditorGUIUtility.standardVerticalSpacing;
+                    EditorGUI.PropertyField(area, child);
+                }
+                EditorGUI.indentLevel--;
+            }
+            EditorGUI.EndProperty();
+        }
+    }
+
+    [CustomEditor(typeof(InputBindings))]
+    public sealed class InputBindingsEditor : UnityEditor.Editor
+    {
+        public override void OnInspectorGUI()
+        {
+            DrawDefaultInspector();
+            string error = ((InputBindings)target).Validate(65536);
+            if (error != null) EditorGUILayout.HelpBox(error, MessageType.Error);
+        }
+    }
+}

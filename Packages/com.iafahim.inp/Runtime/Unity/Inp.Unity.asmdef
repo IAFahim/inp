@@ -1,0 +1,6 @@
+{
+  "name": "Inp.Unity",
+  "rootNamespace": "Inp.UnityHost",
+  "references": ["Inp", "Unity.Burst", "Unity.Collections", "Unity.Entities", "Unity.InputSystem"],
+  "allowUnsafeCode": true
+}

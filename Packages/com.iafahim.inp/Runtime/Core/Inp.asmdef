@@ -1,0 +1,6 @@
+﻿{
+  "name": "Inp",
+  "rootNamespace": "Inp",
+  "allowUnsafeCode": true,
+  "noEngineReferences": true
+}

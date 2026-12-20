@@ -1,0 +1,11 @@
+{
+  "name": "com.iafahim.inp.tl",
+  "displayName": "inp · Timeline windows",
+  "version": "0.1.0",
+  "unity": "7000.0",
+  "description": "Use Tl timeline clips to gate inp checks, buffering and control overrides.",
+  "dependencies": {
+    "com.iafahim.inp": "0.1.0",
+    "com.tl.unity": "0.3.0-preview.2"
+  }
+}

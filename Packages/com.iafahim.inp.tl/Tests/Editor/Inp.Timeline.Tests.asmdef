@@ -1,0 +1,9 @@
+{
+  "name": "Inp.Timeline.Tests",
+  "references": ["Inp", "Inp.Unity", "Inp.Timeline", "Tl.Core", "Tl.Unity", "Unity.Entities", "Unity.Collections", "UnityEngine.TestRunner", "UnityEditor.TestRunner"],
+  "includePlatforms": ["Editor"],
+  "overrideReferences": true,
+  "precompiledReferences": ["nunit.framework.dll"],
+  "allowUnsafeCode": true,
+  "autoReferenced": false
+}

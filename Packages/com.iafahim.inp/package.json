@@ -1,0 +1,13 @@
+﻿{
+  "name": "com.iafahim.inp",
+  "displayName": "inp",
+  "version": "0.1.0",
+  "unity": "7000.0",
+  "description": "Fixed-tick input recognition, playback and player routing for Entities and the Unity Input System.",
+  "dependencies": {
+    "com.unity.burst": "2.0.0",
+    "com.unity.collections": "7.0.0",
+    "com.unity.entities": "7.0.0",
+    "com.unity.inputsystem": "7.0.0"
+  }
+}
