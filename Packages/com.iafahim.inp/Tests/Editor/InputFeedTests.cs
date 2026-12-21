@@ -1,5 +1,6 @@
 ﻿using System.Collections.Generic;
 using NUnit.Framework;
+using Unity.Collections;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
@@ -7,6 +8,7 @@ namespace Inp.UnityHost.Tests
 {
     public class InputFeedTests : InputTestFixture
     {
+        NativeLeakDetectionMode previousLeakMode;
         InputActionAsset asset;
         Unity.Entities.World world;
         InputProgram program;
@@ -17,7 +19,21 @@ namespace Inp.UnityHost.Tests
 
         public override void Setup()
         {
-            base.Setup();
+            previousLeakMode = NativeLeakDetection.Mode;
+            try
+            {
+                base.Setup();
+                CreateSession();
+            }
+            catch
+            {
+                NativeLeakDetection.Mode = previousLeakMode;
+                throw;
+            }
+        }
+
+        void CreateSession()
+        {
             world = new Unity.Entities.World("Local players");
             var host = new GameObject("Session");
             host.SetActive(false);
@@ -45,13 +61,26 @@ namespace Inp.UnityHost.Tests
 
         public override void TearDown()
         {
-            foreach (var mapping in profile.Bindings) Object.DestroyImmediate(mapping.Source);
-            Object.DestroyImmediate(session.gameObject);
-            world.Dispose();
-            Object.DestroyImmediate(program);
-            Object.DestroyImmediate(profile);
-            Object.DestroyImmediate(asset);
-            base.TearDown();
+            try
+            {
+                foreach (var mapping in profile.Bindings) Object.DestroyImmediate(mapping.Source);
+                Object.DestroyImmediate(session.gameObject);
+                world.Dispose();
+                Object.DestroyImmediate(program);
+                Object.DestroyImmediate(profile);
+                Object.DestroyImmediate(asset);
+            }
+            finally
+            {
+                try
+                {
+                    base.TearDown();
+                }
+                finally
+                {
+                    NativeLeakDetection.Mode = previousLeakMode;
+                }
+            }
         }
 
         [Test]
