@@ -110,7 +110,7 @@ static unsafe class Program
                 foreach (int unit in new[] { first, second })
                 {
                     Require(simulation.Read(unit, (int)Stat.Power) == power, "Unexpected sv Power");
-                    Require(view.CountOf(unit) == (playing ? 1 : 0), "Unexpected timeline count");
+                    Require(view.SlotCountOf(unit) == (playing ? 1 : 0), "Unexpected timeline count");
                     if (!playing) continue;
                     var clip = view.RunOf(unit)[0];
                     Require(clip.Timeline == 1 && clip.Tick > 0, "Timeline did not advance");
