@@ -89,10 +89,10 @@ namespace Inp.UnityHost
                     (block.Kind == BlockKind.Reset && (uint)block.Slot >= (uint)Limits.Rules))
                     return $"Block {i} has an invalid route, action, slot or window.";
             }
-            HashSet<(uint Window, ushort Action, long Start)> checkedStarts = null;
+            HashSet<(uint Window, ushort Action, long Offset)> checkedOffsets = null;
             foreach (var binding in Routes)
             {
-                checkedStarts?.Clear();
+                checkedOffsets?.Clear();
                 foreach (var block in Blocks)
                 {
                     if (block.Kind != BlockKind.Provide || (block.Route >= 0 && block.Route != binding.Route)) continue;
@@ -106,12 +106,12 @@ namespace Inp.UnityHost
                     if (block.Window == 0) continue;
                     foreach (var absolute in Blocks)
                     {
-                        if (absolute.Window != 0 || absolute.End != 0 ||
-                            !Provides(absolute, binding.Route, block.Value.Action) ||
-                            absolute.Start <= block.Start || (block.End != 0 && absolute.Start >= block.End)) continue;
-                        checkedStarts ??= new HashSet<(uint, ushort, long)>();
-                        if (!checkedStarts.Add((block.Window, block.Value.Action, absolute.Start))) continue;
-                        error = ProviderConflict(binding.Route, block.Window, block.Value.Action, absolute.Start);
+                        if (absolute.Window != 0 || !Provides(absolute, binding.Route, block.Value.Action)) continue;
+                        long offset = absolute.End == 0 ? absolute.Start : absolute.End;
+                        if (offset <= block.Start || (block.End != 0 && offset >= block.End)) continue;
+                        checkedOffsets ??= new HashSet<(uint, ushort, long)>();
+                        if (!checkedOffsets.Add((block.Window, block.Value.Action, offset))) continue;
+                        error = ProviderConflict(binding.Route, block.Window, block.Value.Action, offset);
                         if (error != null) return error;
                     }
                 }

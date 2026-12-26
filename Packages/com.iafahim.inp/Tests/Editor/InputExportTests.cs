@@ -95,12 +95,53 @@ namespace Inp.UnityHost.Tests
                 Assert.IsNull(program.Validate());
                 program.Blocks[2].Start = 0;
                 program.Blocks[2].End = 7;
-                Assert.IsNull(program.Validate());
+                StringAssert.Contains("window 8 at offset 7", program.Validate());
                 program.Blocks[2].End = 5;
                 StringAssert.Contains("window 8 at offset 5", program.Validate());
             }
             finally
             {
+                Object.DestroyImmediate(program);
+            }
+        }
+
+        [Test]
+        public void AbsoluteWinnerExpiryRevealsWindowTieAfterReconfiguration()
+        {
+            var program = ScriptableObject.CreateInstance<InputProgram>();
+            string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".json");
+            try
+            {
+                program.Routes = new[] { new RouteBinding { Generation = 1, TargetGeneration = 1 } };
+                Block relative = new Block { Kind = BlockKind.Provide, Window = 8, End = 10, Value = Sample.Button(0, true) };
+                Block other = relative;
+                other.Value = Sample.Button(0, false);
+                Block winner = new Block { Kind = BlockKind.Provide, Route = -1, Priority = -1, End = 10 };
+                program.Blocks = new[] { relative, other, winner };
+                InputExport.Write(path, program);
+                byte[] original = File.ReadAllBytes(path);
+                program.Blocks[2].End = 1;
+                StringAssert.Contains("window 8 at offset 1", program.Validate());
+                Assert.Throws<InvalidOperationException>(() => InputExport.Write(path, program));
+                CollectionAssert.AreEqual(original, File.ReadAllBytes(path));
+
+                program.Blocks[1].Window = 0;
+                program.Blocks[1].Start = 5;
+                program.Blocks[1].End = 0;
+                program.Blocks[2].Start = 5;
+                program.Blocks[2].End = 6;
+                StringAssert.Contains("window 8 at offset 6", program.Validate());
+                program.Blocks[2].End = 0;
+                Assert.IsNull(program.Validate());
+                program.Blocks[2].Window = 8;
+                program.Blocks[2].End = 6;
+                StringAssert.Contains("window 8 at offset 6", program.Validate());
+                program.Blocks[1].End = 6;
+                Assert.IsNull(program.Validate());
+            }
+            finally
+            {
+                File.Delete(path);
                 Object.DestroyImmediate(program);
             }
         }
