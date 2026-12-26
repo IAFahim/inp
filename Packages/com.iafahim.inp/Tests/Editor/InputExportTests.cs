@@ -3,6 +3,7 @@ using System.IO;
 using Inp.Export;
 using Inp.UnityHost.Editor;
 using NUnit.Framework;
+using UnityEditor;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using Object = UnityEngine.Object;
@@ -63,6 +64,41 @@ namespace Inp.UnityHost.Tests
                 Object.DestroyImmediate(asset);
                 Object.DestroyImmediate(profile);
                 Object.DestroyImmediate(program);
+            }
+        }
+
+        [Test]
+        public void DirectoryExportRechecksSelectionAndMatchesManualFile()
+        {
+            var previous = Selection.objects;
+            var program = ScriptableObject.CreateInstance<InputProgram>();
+            var directory = Directory.CreateDirectory(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N")));
+            string exported = Path.Combine(directory.FullName, "input.json");
+            string manual = Path.Combine(directory.FullName, "manual.json");
+            try
+            {
+                Configure(program);
+                Selection.objects = new Object[] { program };
+                Assert.IsTrue(InputExport.CanExport);
+                Selection.objects = Array.Empty<Object>();
+                Assert.IsFalse(InputExport.CanExport);
+                Assert.Throws<InvalidOperationException>(() => InputExport.Write(directory.FullName));
+                Assert.IsEmpty(directory.GetFiles());
+
+                Selection.objects = new Object[] { program };
+                InputExport.Write(directory.FullName);
+                Assert.AreEqual(1, directory.GetFiles().Length);
+                InputExport.Write(manual, program);
+                CollectionAssert.AreEqual(File.ReadAllBytes(manual), File.ReadAllBytes(exported));
+                Assert.Throws<ArgumentException>(() => InputExport.Write(directory.FullName));
+            }
+            finally
+            {
+                Selection.objects = previous;
+                Object.DestroyImmediate(program);
+                File.Delete(manual);
+                File.Delete(exported);
+                directory.Delete();
             }
         }
 

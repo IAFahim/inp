@@ -16,17 +16,43 @@ namespace Inp.UnityHost.Editor
         {
             try
             {
-                var programs = Selection.objects.OfType<InputProgram>().ToArray();
-                var profiles = Selection.objects.OfType<InputBindings>().ToArray();
-                if (programs.Length != 1 || profiles.Length > 1 || Selection.objects.Length != 1 + profiles.Length)
-                    throw new InvalidOperationException("Select one input program and optionally one action bindings asset.");
-                string path = EditorUtility.SaveFilePanel("Export input JSON", "", programs[0].name, "json");
-                Write(path, programs[0], profiles.SingleOrDefault());
+                RequireSelection(out var program, out var profile);
+                string path = EditorUtility.SaveFilePanel("Export input JSON", "", program.name, "json");
+                Write(path, program, profile);
             }
             catch (Exception error)
             {
                 EditorUtility.DisplayDialog("Input export failed", error.Message, "OK");
             }
+        }
+
+        public static bool CanExport => TrySelection(out _, out _);
+
+        static bool TrySelection(out InputProgram program, out InputBindings profile)
+        {
+            program = null;
+            profile = null;
+            foreach (var selected in Selection.objects)
+            {
+                if (selected is InputProgram moves && program == null) program = moves;
+                else if (selected is InputBindings bindings && profile == null) profile = bindings;
+                else return false;
+            }
+            return program != null;
+        }
+
+        static void RequireSelection(out InputProgram program, out InputBindings profile)
+        {
+            if (!TrySelection(out program, out profile))
+                throw new InvalidOperationException("Select one input program and optionally one action bindings asset.");
+        }
+
+        public static void Write(string directory)
+        {
+            RequireSelection(out var program, out var profile);
+            if (!Directory.Exists(directory) || Directory.EnumerateFileSystemEntries(directory).Any())
+                throw new ArgumentException("Supply an existing empty directory for the input export.");
+            Write(Path.Combine(directory, "input.json"), program, profile);
         }
 
         public static void Write(string path, InputProgram program, InputBindings profile = null)
