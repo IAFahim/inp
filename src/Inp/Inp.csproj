@@ -5,8 +5,28 @@
     <LangVersion>9.0</LangVersion>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <UnityCore>../../Packages/com.iafahim.inp/Runtime/Core</UnityCore>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../../Packages/com.iafahim.inp/Runtime/Core/**/*.cs" />
+    <Compile Include="$(UnityCore)/**/*.cs" />
   </ItemGroup>
+  <Target Name="CheckSharedSources" BeforeTargets="PrepareForBuild">
+    <PropertyGroup>
+      <UnityLookup>\bType\s*\.\s*GetType\s*\(\s*@?"\s*(Unity(?:Engine|Editor)?)\.[^"\r\n]*"</UnityLookup>
+      <CommentsAndStrings>//[^\r\n]*|(?s:/\*.*?\*/)|'(?:\\.|[^'\\\r\n])+'|@"(?:""|[^"])*"|"(?:\\.|[^"\\])*"</CommentsAndStrings>
+      <HostDependency>(?m)^\s*#\s*(?:if|elif)\b|\b(?:UNITY(?:_\w+)?|Unity(?:Engine|Editor)?)\b|(?:\[|,)\s*(?:method\s*:\s*)?(?:global::)?(?:\w+\s*\.\s*)*Conditional(?:Attribute)?\s*\(</HostDependency>
+    </PropertyGroup>
+    <ItemGroup>
+      <CoreSource Include="$(UnityCore)/**/*.cs" />
+      <MissingSource Include="@(CoreSource)" Exclude="@(Compile)" />
+      <ExtraSource Include="@(Compile)" Exclude="@(CoreSource)" />
+      <NestedAssembly Include="$(UnityCore)/**/*.asmdef;$(UnityCore)/**/*.asmref" Exclude="$(UnityCore)/Inp.asmdef" />
+    </ItemGroup>
+    <Error Condition="!Exists('$(UnityCore)/Inp.asmdef') or '@(CoreSource)' == ''" Text="Missing Unity Inp assembly or core sources." />
+    <Error Condition="'@(NestedAssembly)' != ''" Text="Nested assembly changes Unity core ownership: @(NestedAssembly)" />
+    <Error Condition="'@(MissingSource)' != ''" Text="Missing from $(TargetFramework): @(MissingSource)" />
+    <Error Condition="'@(ExtraSource)' != ''" Text="Outside Unity Inp core: @(ExtraSource)" />
+    <Error Condition="$([System.Text.RegularExpressions.Regex]::IsMatch($([System.Text.RegularExpressions.Regex]::Replace($([System.IO.File]::ReadAllText('%(CoreSource.FullPath)')), '$(UnityLookup)|$(CommentsAndStrings)', ' $1 ')), '$(HostDependency)'))"
+           Text="Unity dependency or conditional compilation in shared core: %(CoreSource.Identity)" />
+  </Target>
 </Project>

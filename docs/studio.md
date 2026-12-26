@@ -3,7 +3,7 @@
 The [standalone sample](../samples/Studio/Program.cs) exercises a late two-button combo, two controlled units and a correction that removes a previously applied effect. Run it from the inp repository with .NET 10 and a neighboring Studio checkout.
 
 ```sh
-git -C ../studio submodule update --init libs/bond libs/sv libs/tl libs/grid-influence libs/sa-motion libs/needle-cs libs/py
+git -C ../studio submodule update --init libs/bond libs/sv libs/tl libs/grid-influence libs/sa libs/needle-cs libs/py
 dotnet run --project samples/Studio -c Release
 ```
 

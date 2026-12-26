@@ -115,11 +115,7 @@ namespace Inp
 
         static void Copy(byte* src, byte* dst, long length)
         {
-#if UNITY_5_3_OR_NEWER
-            for (long i = 0; i < length; i += 8) *(ulong*)(dst + i) = *(ulong*)(src + i);
-#else
             System.Buffer.MemoryCopy(src, dst, length, length);
-#endif
         }
 
         public static bool TryCreate(void* memory, long bytes, Config config, long startTick, out World world)
