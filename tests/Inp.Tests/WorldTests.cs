@@ -58,6 +58,38 @@ public unsafe class WorldTests
         => new() { Id = (uint)(slot + 1), Slot = slot, Route = route, StepCount = length,
             FirstStep = first, Lookback = back, Fire = Fire.EachMatch };
     [Theory]
+    [InlineData(0, Status.Ok)]
+    [InlineData(10, Status.AmbiguousBinding)]
+    public void SlotReuseDependsOnActiveWindowOrigin(int start, Status expected)
+    {
+        using Arena sim = new();
+        Rule* rules = stackalloc Rule[] { CheckRule(route: 0), CheckRule(route: 0) };
+        rules[0].Start = start;
+        rules[0].End = start + 1;
+        rules[1].Id = 2;
+        rules[1].Window = 8;
+        rules[1].End = 1;
+        Step step = Step.Pulse(0);
+        InputEvent pulse = new() { Generation = 1, Value = new Sample { Phase = Phase.Pulse } };
+        Window window = new() { Id = 8, Start = 10 };
+        Frame frame = new()
+        {
+            Rules = rules, RuleCount = 2, Steps = &step, StepCount = 1,
+            Inputs = &pulse, InputCount = 1, Windows = &window
+        };
+        for (int i = 0; i < 10; i++)
+        {
+            Assert.Equal(Status.Ok, sim.World.Advance(frame));
+            Assert.Equal(i == start ? 1 : 0, sim.World.SignalCount);
+            if (i == start) Assert.Equal(1u, sim.World.Signals[0].Id);
+        }
+        frame.WindowCount = 1;
+        Assert.Equal(expected, sim.World.Advance(frame));
+        if (expected == Status.Ok) Assert.Equal(2u, sim.World.Signals[0].Id);
+        else Assert.Equal(10, sim.World.Tick);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void GroupLossTracksRiseWithoutConsuming(bool hold)

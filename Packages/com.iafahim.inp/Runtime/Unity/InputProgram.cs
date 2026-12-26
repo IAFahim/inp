@@ -72,7 +72,8 @@ namespace Inp.UnityHost
                 for (int j = 0; j < i; j++)
                 {
                     Rule other = Checks[j].Rule;
-                    if (rule.Slot == other.Slot && (rule.Route < 0 || other.Route < 0 || rule.Route == other.Route) &&
+                    if (rule.Window == other.Window && rule.Slot == other.Slot &&
+                        (rule.Route < 0 || other.Route < 0 || rule.Route == other.Route) &&
                         (rule.End == 0 || rule.End > other.Start) && (other.End == 0 || other.End > rule.Start))
                         return $"Checks {i} and {j} overlap on slot {rule.Slot}.";
                 }

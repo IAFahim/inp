@@ -13,6 +13,36 @@ namespace Inp.UnityHost.Tests
     public sealed class InputExportTests
     {
         [Test]
+        public void SlotOverlapRequiresSharedWindowOrigin()
+        {
+            var program = ScriptableObject.CreateInstance<InputProgram>();
+            string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".json");
+            try
+            {
+                Configure(program);
+                program.Checks[0].Rule.End = 1;
+                program.Checks[1].Rule.Slot = 0;
+                program.Checks[1].Rule.End = 1;
+                Assert.IsNull(program.Validate());
+                InputExport.Write(path, program);
+                var document = JsonUtility.FromJson<InputDocument>(File.ReadAllText(path));
+                Assert.AreEqual(0u, document.Checks[0].Rule.Window);
+                Assert.AreEqual(8u, document.Checks[1].Rule.Window);
+                program.Checks[0].Rule.Window = 8;
+                Assert.IsNotNull(program.Validate());
+                Assert.Throws<InvalidOperationException>(() => InputExport.Write(path, program));
+                program.Checks[0].Rule.Start = 1;
+                program.Checks[0].Rule.End = 2;
+                Assert.IsNull(program.Validate());
+            }
+            finally
+            {
+                File.Delete(path);
+                Object.DestroyImmediate(program);
+            }
+        }
+
+        [Test]
         public void ExportMatchesPortableComboAndKeepsAuthoredOffsets()
         {
             var program = ScriptableObject.CreateInstance<InputProgram>();
