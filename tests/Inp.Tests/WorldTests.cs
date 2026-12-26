@@ -116,6 +116,43 @@ public unsafe class WorldTests
     }
 
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void LosingSequenceReplaysItsMaskedOrContinuousLevel(bool masked)
+    {
+        using Arena sim = new();
+        Rule[] rules = [CheckRule(), CheckRule(1, 1, 2, back: 3)];
+        rules[0].Group = rules[1].Group = 1;
+        rules[1].Fire = Fire.OnRise;
+        rules[1].Consume = 1;
+        Step[] steps = [Step.Pulse(2), Step.Pulse(0), Step.Pulse(1)];
+        InputEvent a = new() { Generation = 1, Value = new Sample { Phase = Phase.Pulse } };
+        InputEvent b = a;
+        b.Value.Action = 1;
+        InputEvent winner = a;
+        winner.Value.Action = 2;
+        Block[] blocks = [new() { Kind = BlockKind.Block, Action = 1 }];
+        sim.Check(1, [a, b], rules, steps);
+        Assert.Equal(2u, sim.World.Signals[0].Id);
+        long size = sim.World.SnapshotBytes;
+        byte* snapshot = stackalloc byte[(int)size];
+        Assert.True(sim.World.Capture(snapshot, size));
+        ulong digest = 0;
+        for (int pass = 0; pass < 2; pass++)
+        {
+            if (pass == 1) Assert.True(sim.World.Restore(snapshot, size));
+            sim.Check(1, [winner, a, b], rules, steps, masked ? blocks : null);
+            Assert.Equal(1u, sim.World.Signals[0].Id);
+            Assert.True(sim.World.TryHistory(0, 3, out var prefix));
+            Assert.Equal(0, prefix.Consumed);
+            sim.Check(masked ? 1 : 0, [a, b], rules, steps);
+            if (masked) Assert.Equal(2u, sim.World.Signals[0].Id);
+            if (pass == 0) digest = sim.World.Digest();
+            else Assert.Equal(digest, sim.World.Digest());
+        }
+    }
+
     [Fact]
     public void SameTickMultiplicityOrderAndDistinctChords()
     {

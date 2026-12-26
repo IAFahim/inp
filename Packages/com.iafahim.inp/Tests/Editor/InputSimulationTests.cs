@@ -45,6 +45,40 @@ namespace Inp.UnityHost.Tests
         void Tick() => world.GetExistingSystem<InputSimulationSystem>().Update(world.Unmanaged);
 
         static InputEvent Edge(bool down) => new InputEvent { Generation = 1, Value = Sample.Button(0, down) };
+
+        [Test]
+        public void GroupedPulsesRiseAgainAfterLosingInBurst()
+        {
+            program.Checks = new[]
+            {
+                new InputCheck
+                {
+                    Rule = new Rule { Group = 1, Id = 11, Fire = Fire.OnRise },
+                    Sequence = new[] { Step.Pulse(1) }
+                },
+                new InputCheck
+                {
+                    Rule = new Rule { Group = 1, Id = 12, Slot = 1, Fire = Fire.OnRise },
+                    Sequence = new[] { Step.Pulse(0) }
+                }
+            };
+            Entity entity = program.Create(manager);
+            for (int tick = 0; tick < 3; tick++)
+            {
+                var input = new InputEvent
+                {
+                    Generation = 1, Value = new Sample { Action = (ushort)(tick % 2), Phase = Phase.Pulse }
+                };
+                Assert.IsTrue(InputSimulation.Enqueue(manager, entity, tick, input));
+                Tick();
+                var signals = manager.GetBuffer<InputSignal>(entity);
+                Assert.AreEqual(1, signals.Length);
+                Assert.AreEqual(tick == 1 ? 11u : 12u, signals[0].Value.Id);
+            }
+            Assert.AreEqual(1, manager.GetComponentData<InputClock>(entity).RanInBurst);
+            InputSimulation.Destroy(manager, entity);
+        }
+
         [Test]
         public void ProviderValidationAndRecreationIsolateLiveNeighbor()
         {
