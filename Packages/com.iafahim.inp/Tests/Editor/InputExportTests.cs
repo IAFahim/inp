@@ -38,6 +38,8 @@ namespace Inp.UnityHost.Tests
                 program.Blocks[0].Route = -1;
                 program.Blocks[0].Action = -1;
                 program.Blocks[1].Window = 8;
+                StringAssert.Contains("window 8 at offset 2", program.Validate());
+                program.Blocks[0].End = 2;
                 Assert.IsNull(program.Validate());
                 program.Blocks[0].Window = 8;
                 Assert.IsNotNull(program.Validate());

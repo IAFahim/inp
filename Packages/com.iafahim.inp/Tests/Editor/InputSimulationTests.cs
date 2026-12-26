@@ -72,7 +72,10 @@ namespace Inp.UnityHost.Tests
             Assert.AreEqual(digest, manager.GetComponentData<InputRuntime>(neighbor).State.Digest());
             Entity replacement = program.Create(manager);
             Tick();
-            Assert.AreEqual(1, manager.GetBuffer<InputSignal>(replacement).Length);
+            var signals = manager.GetBuffer<InputSignal>(replacement);
+            Assert.AreEqual(2, signals.Length);
+            Assert.AreEqual(50u, signals[0].Value.Target);
+            Assert.AreEqual(51u, signals[1].Value.Target);
             Assert.AreEqual(0, manager.GetBuffer<InputSignal>(neighbor).Length);
             InputSimulation.Destroy(manager, replacement);
             Assert.IsTrue(InputSimulation.Enqueue(manager, neighbor, 1, Edge(true)));
