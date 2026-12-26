@@ -42,6 +42,8 @@ namespace Inp.UnityHost.Tests
                 program.Blocks[0].End = 2;
                 Assert.IsNull(program.Validate());
                 program.Blocks[0].Window = 8;
+                Assert.IsNull(program.Validate());
+                program.Blocks[0].End = 0;
                 Assert.IsNotNull(program.Validate());
                 program.Blocks[1].Value = Sample.Button(1, false);
                 Assert.IsNull(program.Validate());
