@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Unity.Entities;
 using UnityEngine;
 
@@ -88,8 +89,10 @@ namespace Inp.UnityHost
                     (block.Kind == BlockKind.Reset && (uint)block.Slot >= (uint)Limits.Rules))
                     return $"Block {i} has an invalid route, action, slot or window.";
             }
+            HashSet<(uint Window, ushort Action, long Start)> checkedStarts = null;
             foreach (var binding in Routes)
             {
+                checkedStarts?.Clear();
                 foreach (var block in Blocks)
                 {
                     if (block.Kind != BlockKind.Provide || (block.Route >= 0 && block.Route != binding.Route)) continue;
@@ -100,9 +103,32 @@ namespace Inp.UnityHost
                         error = ProviderConflict(binding.Route, block.Window, block.Value.Action, block.End);
                         if (error != null) return error;
                     }
+                    if (block.Window == 0) continue;
+                    foreach (var absolute in Blocks)
+                    {
+                        if (absolute.Window != 0 || absolute.End != 0 ||
+                            !Provides(absolute, binding.Route, block.Value.Action) ||
+                            absolute.Start <= block.Start || (block.End != 0 && absolute.Start >= block.End)) continue;
+                        checkedStarts ??= new HashSet<(uint, ushort, long)>();
+                        if (!checkedStarts.Add((block.Window, block.Value.Action, absolute.Start))) continue;
+                        error = ProviderConflict(binding.Route, block.Window, block.Value.Action, absolute.Start);
+                        if (error != null) return error;
+                    }
                 }
             }
             return null;
+        }
+
+        static bool Provides(Block block, int route, ushort action)
+        {
+            return block.Kind == BlockKind.Provide && block.Value.Action == action &&
+                (block.Route < 0 || block.Route == route);
+        }
+
+        static bool Outranks(Block candidate, Block best)
+        {
+            return candidate.Priority < best.Priority ||
+                (candidate.Priority == best.Priority && candidate.Slot < best.Slot);
         }
 
         string ProviderConflict(int route, uint window, ushort action, long offset)
@@ -113,8 +139,7 @@ namespace Inp.UnityHost
             for (int i = 0; i < Blocks.Length; i++)
             {
                 Block block = Blocks[i];
-                if (block.Kind != BlockKind.Provide || block.Value.Action != action ||
-                    (block.Route >= 0 && block.Route != route) || block.Start > offset ||
+                if (!Provides(block, route, action) || block.Start > offset ||
                     (block.End != 0 && offset >= block.End)) continue;
                 if (block.Window != window && (block.Window != 0 || block.End != 0)) continue;
                 if (winner >= 0)
@@ -125,14 +150,23 @@ namespace Inp.UnityHost
                         tied = i;
                         continue;
                     }
-                    if (block.Priority > best.Priority ||
-                        (block.Priority == best.Priority && block.Slot > best.Slot)) continue;
+                    if (Outranks(best, block)) continue;
                 }
                 winner = i;
                 tied = -1;
             }
-            return tied < 0 ? null :
-                $"Providers {winner} and {tied} tie on route {route}, action {action}, window {window} at offset {offset}.";
+            if (tied < 0) return null;
+            if (window != 0)
+            {
+                Block best = Blocks[winner];
+                foreach (var other in Blocks)
+                {
+                    if (other.Window != 0 || !Provides(other, route, action) ||
+                        other.Start == long.MaxValue || (other.End != 0 && other.End <= offset)) continue;
+                    if (Outranks(other, best)) return null;
+                }
+            }
+            return $"Providers {winner} and {tied} tie on route {route}, action {action}, window {window} at offset {offset}.";
         }
 
         public Entity Create(EntityManager manager, long startTick = 0)

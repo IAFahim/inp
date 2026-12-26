@@ -41,6 +41,8 @@ Rules and blocks use simulation ticks. Start is inclusive, End exclusive, and En
 
 A **Provide** block can synthesize a button or axis. Set Value to the desired sample and assign the active interval. **Takeover** suppresses physical input in that interval. **Clear** consumes buffered events for the selected action, **Block** gates input, **Reset** resets the chosen rule slot, and **Capture** records selected actions when Record Only In Windows is enabled. Action −1 selects all actions for filters.
 
+For each initially bound route and provided action, the lowest priority number wins, then the lowest slot. Validation rejects a tie for first place within one window. At offset 5, for example, an absolute provider starting at tick 5 with End 0 is active for every possible window start. A stronger absolute provider that could still win at tick 5 or later leaves the decision to the simulation. The host supplies actual window starts and durations. Check for `AmbiguousBinding` when advancing those schedules.
+
 ## Devices, ownership and timing
 
 Use one PlayerInput per local player. Assign each paired PlayerInput to its Input Seat and activate its gameplay action map. The feed looks up each referenced action by GUID in that player’s private asset. It leaves map and device management to PlayerInput. With no PlayerInput, the feed creates a private copy and enables the selected actions. Use this mode for a single unfiltered controller, or pass a device to `InputSession.OpenLocal` for explicit pairing. Each session supports up to 16 active local seats with match indices from 0 to 1023. A second local feed for an occupied seat is rejected.
