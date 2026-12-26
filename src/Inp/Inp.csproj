@@ -5,8 +5,21 @@
     <LangVersion>9.0</LangVersion>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <UnityCore>../../Packages/com.iafahim.inp/Runtime/Core</UnityCore>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../../Packages/com.iafahim.inp/Runtime/Core/**/*.cs" />
+    <Compile Include="$(UnityCore)/**/*.cs" />
   </ItemGroup>
+  <Target Name="CheckSharedSources" BeforeTargets="PrepareForBuild">
+    <ItemGroup>
+      <CoreSource Include="$(UnityCore)/**/*.cs" />
+      <MissingSource Include="@(CoreSource)" Exclude="@(Compile)" />
+      <ExtraSource Include="@(Compile)" Exclude="@(CoreSource)" />
+      <NestedAssembly Include="$(UnityCore)/**/*.asmdef;$(UnityCore)/**/*.asmref" Exclude="$(UnityCore)/Inp.asmdef" />
+    </ItemGroup>
+    <Error Condition="!Exists('$(UnityCore)/Inp.asmdef') or '@(CoreSource)' == ''" Text="Missing Unity Inp assembly or core sources." />
+    <Error Condition="'@(NestedAssembly)' != ''" Text="Nested assembly changes Unity core ownership: @(NestedAssembly)" />
+    <Error Condition="'@(MissingSource)' != ''" Text="Missing from $(TargetFramework): @(MissingSource)" />
+    <Error Condition="'@(ExtraSource)' != ''" Text="Outside Unity Inp core: @(ExtraSource)" />
+  </Target>
 </Project>

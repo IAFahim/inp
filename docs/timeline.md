@@ -1,6 +1,14 @@
 # Timeline input windows
 
-The optional `com.iafahim.inp.tl` package is host glue for `com.tl.unity` and `com.iafahim.inp`. Install both dependencies and then install [the adapter](../Packages/com.iafahim.inp.tl/package.json) from disk. No reference to tl is needed by the standalone input core.
+For Timeline windows, install [inp](../Packages/com.iafahim.inp/package.json) and `com.tl.unity` version `0.4.0-preview.1` from disk before installing [the adapter](../Packages/com.iafahim.inp.tl/package.json). In Studio, use these entries in the `dependencies` object of `Packages/manifest.json`. The standalone input core works independently of Timeline.
+
+```json
+{
+  "com.iafahim.inp": "file:../libs/inp/Packages/com.iafahim.inp",
+  "com.tl.unity": "file:../libs/tl/unity/com.tl.unity",
+  "com.iafahim.inp.tl": "file:../libs/inp/Packages/com.iafahim.inp.tl"
+}
+```
 
 ## Author a buffered attack
 
