@@ -47,6 +47,79 @@ namespace Inp.UnityHost.Tests
         static InputEvent Edge(bool down) => new InputEvent { Generation = 1, Value = Sample.Button(0, down) };
 
         [Test]
+        public void GroupedPulsesRiseAgainAfterLosingInBurst()
+        {
+            program.Checks = new[]
+            {
+                new InputCheck
+                {
+                    Rule = new Rule { Group = 1, Id = 11, Fire = Fire.OnRise },
+                    Sequence = new[] { Step.Pulse(1) }
+                },
+                new InputCheck
+                {
+                    Rule = new Rule { Group = 1, Id = 12, Slot = 1, Fire = Fire.OnRise },
+                    Sequence = new[] { Step.Pulse(0) }
+                }
+            };
+            Entity entity = program.Create(manager);
+            for (int tick = 0; tick < 3; tick++)
+            {
+                var input = new InputEvent
+                {
+                    Generation = 1, Value = new Sample { Action = (ushort)(tick % 2), Phase = Phase.Pulse }
+                };
+                Assert.IsTrue(InputSimulation.Enqueue(manager, entity, tick, input));
+                Tick();
+                var signals = manager.GetBuffer<InputSignal>(entity);
+                Assert.AreEqual(1, signals.Length);
+                Assert.AreEqual(tick == 1 ? 11u : 12u, signals[0].Value.Id);
+            }
+            Assert.AreEqual(1, manager.GetComponentData<InputClock>(entity).RanInBurst);
+            InputSimulation.Destroy(manager, entity);
+        }
+
+        [Test]
+        public void ProviderValidationAndRecreationIsolateLiveNeighbor()
+        {
+            Entity neighbor = program.Create(manager);
+            ulong digest = manager.GetComponentData<InputRuntime>(neighbor).State.Digest();
+            Block down = new Block { Kind = BlockKind.Provide, Value = Sample.Button(0, true) };
+            Block up = new Block { Kind = BlockKind.Provide, Value = Sample.Button(0, false), Route = -1 };
+            program.Blocks = new[] { down, up };
+            Assert.Throws<System.InvalidOperationException>(() => program.Create(manager));
+            up.Route = 1;
+            program.Blocks[1] = up;
+            Assert.IsNull(program.Validate());
+            up.Route = -1;
+            Block winner = down;
+            winner.Slot = -1;
+            winner.Route = -1;
+            winner.End = 2;
+            program.Blocks = new[] { down, up, winner };
+            Assert.IsNotNull(program.Validate());
+            winner.End = 0;
+            program.Blocks = new[] { down, up, winner };
+            Assert.IsNull(program.Validate());
+            Entity first = program.Create(manager);
+            InputSimulation.Destroy(manager, first);
+            Assert.AreEqual(digest, manager.GetComponentData<InputRuntime>(neighbor).State.Digest());
+            Entity replacement = program.Create(manager);
+            Tick();
+            var signals = manager.GetBuffer<InputSignal>(replacement);
+            Assert.AreEqual(2, signals.Length);
+            Assert.AreEqual(50u, signals[0].Value.Target);
+            Assert.AreEqual(51u, signals[1].Value.Target);
+            Assert.AreEqual(0, manager.GetBuffer<InputSignal>(neighbor).Length);
+            InputSimulation.Destroy(manager, replacement);
+            Assert.IsTrue(InputSimulation.Enqueue(manager, neighbor, 1, Edge(true)));
+            Tick();
+            Assert.AreEqual(2, manager.GetBuffer<InputSignal>(neighbor).Length);
+            InputSimulation.Destroy(manager, neighbor);
+        }
+
+
+        [Test]
         public void OneSeatCanDriveTwoTargetsInBurstWithoutRepeatingEdges()
         {
             Entity entity = program.Create(manager);

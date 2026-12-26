@@ -13,6 +13,211 @@ namespace Inp.UnityHost.Tests
     public sealed class InputExportTests
     {
         [Test]
+        public void WinningProviderTieProtectsExistingExport()
+        {
+            var program = ScriptableObject.CreateInstance<InputProgram>();
+            string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".json");
+            try
+            {
+                program.Routes = new[] { new RouteBinding { Generation = 1, TargetGeneration = 1 } };
+                Block down = new Block { Kind = BlockKind.Provide, Value = Sample.Button(0, true) };
+                Block up = new Block { Kind = BlockKind.Provide, Value = Sample.Button(0, false), Priority = 1 };
+                program.Blocks = new[] { down, up };
+                Assert.IsNull(program.Validate());
+                InputExport.Write(path, program);
+                byte[] original = File.ReadAllBytes(path);
+                program.Blocks[1].Priority = 0;
+                StringAssert.Contains("Providers 0 and 1", program.Validate());
+                Assert.Throws<InvalidOperationException>(() => InputExport.Write(path, program));
+                CollectionAssert.AreEqual(original, File.ReadAllBytes(path));
+
+                program.Blocks[0].End = 2;
+                program.Blocks[1].Start = 2;
+                Assert.IsNull(program.Validate());
+                program.Blocks[0].End = 0;
+                program.Blocks[0].Route = -1;
+                program.Blocks[0].Action = -1;
+                program.Blocks[1].Window = 8;
+                StringAssert.Contains("window 8 at offset 2", program.Validate());
+                program.Blocks[0].End = 2;
+                Assert.IsNull(program.Validate());
+                program.Blocks[0].Window = 8;
+                Assert.IsNull(program.Validate());
+                program.Blocks[0].End = 0;
+                Assert.IsNotNull(program.Validate());
+                program.Blocks[1].Value = Sample.Button(1, false);
+                Assert.IsNull(program.Validate());
+            }
+            finally
+            {
+                File.Delete(path);
+                Object.DestroyImmediate(program);
+            }
+        }
+
+        [Test]
+        public void WindowedProviderMeetsAbsoluteStartInsideItsRange()
+        {
+            var program = ScriptableObject.CreateInstance<InputProgram>();
+            try
+            {
+                program.Routes = new[] { new RouteBinding { Generation = 1, TargetGeneration = 1 } };
+                Block relative = new Block
+                {
+                    Kind = BlockKind.Provide, Window = 8, End = 10, Value = Sample.Button(0, true)
+                };
+                Block absolute = new Block
+                {
+                    Kind = BlockKind.Provide, Route = -1, Start = 5, Value = Sample.Button(0, false)
+                };
+                program.Blocks = new[] { relative, absolute };
+                StringAssert.Contains("window 8 at offset 5", program.Validate());
+                program.Blocks[1].Start = 10;
+                Assert.IsNull(program.Validate());
+                program.Blocks[1].Start = 5;
+                program.Blocks[1].Priority = 1;
+                Assert.IsNull(program.Validate());
+                program.Blocks[1].Priority = 0;
+                program.Blocks[1].End = 10;
+                Assert.IsNull(program.Validate());
+                program.Blocks[1].End = long.MaxValue;
+                StringAssert.Contains("window 8 at offset 5", program.Validate());
+
+                Block winner = relative;
+                winner.Priority = -1;
+                winner.Start = 5;
+                program.Blocks = new[] { absolute, relative, winner };
+                Assert.IsNull(program.Validate());
+                program.Blocks[2].End = 7;
+                StringAssert.Contains("window 8 at offset 7", program.Validate());
+                program.Blocks[2].End = 10;
+                program.Blocks[2].Start = 6;
+                StringAssert.Contains("window 8 at offset 5", program.Validate());
+                program.Blocks[2].Window = 0;
+                Assert.IsNull(program.Validate());
+                program.Blocks[2].Start = 0;
+                program.Blocks[2].End = 7;
+                StringAssert.Contains("window 8 at offset 7", program.Validate());
+                program.Blocks[2].End = 5;
+                StringAssert.Contains("window 8 at offset 5", program.Validate());
+            }
+            finally
+            {
+                Object.DestroyImmediate(program);
+            }
+        }
+
+        [TestCase(0L, 3L, 0L, 5L)]
+        [TestCase(0L, 10L, 5L, 20L)]
+        [TestCase(7L, 10L, 5L, 20L)]
+        [TestCase(int.MaxValue, 2147483649L, int.MaxValue, 2147483650L)]
+        [TestCase(long.MaxValue - 2, long.MaxValue, 0L, long.MaxValue - 1)]
+        public void AbsoluteChainCoversEveryWindowOrigin(long start, long end, long first, long split)
+        {
+            var program = ScriptableObject.CreateInstance<InputProgram>();
+            try
+            {
+                program.Limits.Routes = 2;
+                program.Routes = new[]
+                {
+                    new RouteBinding { Generation = 1, TargetGeneration = 1 },
+                    new RouteBinding { Route = 1, Generation = 1, TargetGeneration = 1 }
+                };
+                Block relative = new Block { Kind = BlockKind.Provide, Window = 8, Start = start, End = end };
+                Block early = new Block { Kind = BlockKind.Provide, Start = first, End = split };
+                Block late = new Block { Kind = BlockKind.Provide, Start = split, End = long.MaxValue };
+                program.Blocks = new[] { relative, early, late };
+                StringAssert.Contains($"window 8 at offset {Math.Max(start, first)}", program.Validate());
+                program.Blocks[2].Route = 1;
+                Assert.IsNull(program.Validate());
+                program.Blocks[2].Route = 0;
+                program.Blocks[2].Priority = -1;
+                Assert.IsNull(program.Validate());
+                program.Blocks[2].Priority = 0;
+                program.Blocks[2].Start = split + 1;
+                program.Blocks[2].End = 0;
+                Assert.IsNull(program.Validate());
+                program.Blocks[2].Start = split;
+                Assert.IsNotNull(program.Validate());
+            }
+            finally
+            {
+                Object.DestroyImmediate(program);
+            }
+        }
+
+        [Test]
+        public void AbsoluteWinnerExpiryRevealsWindowTieAfterReconfiguration()
+        {
+            var program = ScriptableObject.CreateInstance<InputProgram>();
+            string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".json");
+            try
+            {
+                program.Routes = new[] { new RouteBinding { Generation = 1, TargetGeneration = 1 } };
+                Block relative = new Block { Kind = BlockKind.Provide, Window = 8, End = 10, Value = Sample.Button(0, true) };
+                Block other = relative;
+                other.Value = Sample.Button(0, false);
+                Block winner = new Block { Kind = BlockKind.Provide, Route = -1, Priority = -1, End = 10 };
+                program.Blocks = new[] { relative, other, winner };
+                InputExport.Write(path, program);
+                byte[] original = File.ReadAllBytes(path);
+                program.Blocks[2].End = 1;
+                StringAssert.Contains("window 8 at offset 1", program.Validate());
+                Assert.Throws<InvalidOperationException>(() => InputExport.Write(path, program));
+                CollectionAssert.AreEqual(original, File.ReadAllBytes(path));
+
+                program.Blocks[1].Window = 0;
+                program.Blocks[1].Start = 5;
+                program.Blocks[1].End = 0;
+                program.Blocks[2].Start = 5;
+                program.Blocks[2].End = 6;
+                StringAssert.Contains("window 8 at offset 6", program.Validate());
+                program.Blocks[2].End = 0;
+                Assert.IsNull(program.Validate());
+                program.Blocks[2].Window = 8;
+                program.Blocks[2].End = 6;
+                StringAssert.Contains("window 8 at offset 6", program.Validate());
+                program.Blocks[1].End = 6;
+                Assert.IsNull(program.Validate());
+            }
+            finally
+            {
+                File.Delete(path);
+                Object.DestroyImmediate(program);
+            }
+        }
+
+        [Test]
+        public void SlotOverlapRequiresSharedWindowOrigin()
+        {
+            var program = ScriptableObject.CreateInstance<InputProgram>();
+            string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".json");
+            try
+            {
+                Configure(program);
+                program.Checks[0].Rule.End = 1;
+                program.Checks[1].Rule.Slot = 0;
+                program.Checks[1].Rule.End = 1;
+                Assert.IsNull(program.Validate());
+                InputExport.Write(path, program);
+                var document = JsonUtility.FromJson<InputDocument>(File.ReadAllText(path));
+                Assert.AreEqual(0u, document.Checks[0].Rule.Window);
+                Assert.AreEqual(8u, document.Checks[1].Rule.Window);
+                program.Checks[0].Rule.Window = 8;
+                Assert.IsNotNull(program.Validate());
+                Assert.Throws<InvalidOperationException>(() => InputExport.Write(path, program));
+                program.Checks[0].Rule.Start = 1;
+                program.Checks[0].Rule.End = 2;
+                Assert.IsNull(program.Validate());
+            }
+            finally
+            {
+                File.Delete(path);
+                Object.DestroyImmediate(program);
+            }
+        }
+
+        [Test]
         public void ExportMatchesPortableComboAndKeepsAuthoredOffsets()
         {
             var program = ScriptableObject.CreateInstance<InputProgram>();

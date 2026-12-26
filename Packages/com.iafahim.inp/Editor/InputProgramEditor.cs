@@ -9,7 +9,7 @@ namespace Inp.UnityHost.Editor
     {
         public override void OnInspectorGUI()
         {
-            EditorGUILayout.HelpBox("Seat and action numbers begin at 0. Generations begin at 1. Use route −1 for all routes. Start is inclusive, End is exclusive and 0 leaves the window open. Window 0 uses these ticks directly.", MessageType.Info);
+            EditorGUILayout.HelpBox("Seat and action numbers begin at 0. Generations begin at 1. Use route −1 for all routes. Start is inclusive, End is exclusive and 0 leaves the window open. Window 0 uses absolute ticks. Checks sharing a slot across different windows must stay disjoint at runtime.", MessageType.Info);
             DrawDefaultInspector();
             var program = (InputProgram)target;
             string error = program.Validate();

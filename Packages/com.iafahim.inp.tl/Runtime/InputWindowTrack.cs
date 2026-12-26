@@ -1,5 +1,7 @@
 using Tl;
 
+[assembly: Tl.Unity.TlMenuEntries]
+
 namespace Inp.Timeline
 {
     [TlClip("Input/Window")]

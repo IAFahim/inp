@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using Unity.Entities;
 using UnityEngine;
 
@@ -72,7 +73,8 @@ namespace Inp.UnityHost
                 for (int j = 0; j < i; j++)
                 {
                     Rule other = Checks[j].Rule;
-                    if (rule.Slot == other.Slot && (rule.Route < 0 || other.Route < 0 || rule.Route == other.Route) &&
+                    if (rule.Window == other.Window && rule.Slot == other.Slot &&
+                        (rule.Route < 0 || other.Route < 0 || rule.Route == other.Route) &&
                         (rule.End == 0 || rule.End > other.Start) && (other.End == 0 || other.End > rule.Start))
                         return $"Checks {i} and {j} overlap on slot {rule.Slot}.";
                 }
@@ -87,7 +89,118 @@ namespace Inp.UnityHost
                     (block.Kind == BlockKind.Reset && (uint)block.Slot >= (uint)Limits.Rules))
                     return $"Block {i} has an invalid route, action, slot or window.";
             }
+            var actions = new HashSet<ushort>();
+            foreach (var binding in Routes)
+            {
+                actions.Clear();
+                foreach (var block in Blocks)
+                {
+                    if (block.Kind != BlockKind.Provide || (block.Route >= 0 && block.Route != binding.Route)) continue;
+                    if (!actions.Add(block.Value.Action)) continue;
+                    string error = ValidateProviders(binding.Route, block.Value.Action);
+                    if (error != null) return error;
+                }
+            }
             return null;
+        }
+
+        string ValidateProviders(int route, ushort action)
+        {
+            var boundaries = new SortedSet<long> { 0 };
+            foreach (var block in Blocks)
+            {
+                if (block.Window != 0 || !Provides(block, route, action)) continue;
+                if (block.Start < long.MaxValue) boundaries.Add(block.Start);
+                if (block.End != 0 && block.End < long.MaxValue) boundaries.Add(block.End);
+            }
+            var absolute = new List<(long Start, int Winner)>();
+            foreach (long tick in boundaries)
+            {
+                int winner = WinningProvider(route, action, 0, tick, out int tied, out _);
+                if (tied >= 0) return Conflict(route, action, 0, tick, winner, tied);
+                absolute.Add((tick, winner));
+            }
+            foreach (var block in Blocks)
+            {
+                if (block.Window == 0 || !Provides(block, route, action)) continue;
+                string error = WindowConflict(route, action, block.Window, block.Start, absolute);
+                if (error != null) return error;
+                if (block.End == 0) continue;
+                error = WindowConflict(route, action, block.Window, block.End, absolute);
+                if (error != null) return error;
+            }
+            return null;
+        }
+
+        static bool Provides(Block block, int route, ushort action)
+        {
+            return block.Kind == BlockKind.Provide && block.Value.Action == action &&
+                (block.Route < 0 || block.Route == route);
+        }
+
+        static bool Outranks(Block candidate, Block best)
+        {
+            return candidate.Priority < best.Priority ||
+                (candidate.Priority == best.Priority && candidate.Slot < best.Slot);
+        }
+
+        int WinningProvider(int route, ushort action, uint window, long offset, out int tied, out long next)
+        {
+            int winner = -1;
+            tied = -1;
+            next = long.MaxValue;
+            for (int i = 0; i < Blocks.Length; i++)
+            {
+                Block block = Blocks[i];
+                if (block.Window != window || !Provides(block, route, action)) continue;
+                if (block.Start > offset)
+                {
+                    next = Math.Min(next, block.Start);
+                    continue;
+                }
+                if (block.End != 0 && offset >= block.End) continue;
+                if (block.End != 0) next = Math.Min(next, block.End);
+                if (winner >= 0)
+                {
+                    Block best = Blocks[winner];
+                    if (block.Priority == best.Priority && block.Slot == best.Slot)
+                    {
+                        tied = i;
+                        continue;
+                    }
+                    if (Outranks(best, block)) continue;
+                }
+                winner = i;
+                tied = -1;
+            }
+            return winner;
+        }
+
+        string WindowConflict(int route, ushort action, uint window, long offset, List<(long Start, int Winner)> absolute)
+        {
+            if (offset == long.MaxValue) return null;
+            int winner = WinningProvider(route, action, window, offset, out int tied, out long next);
+            if (winner < 0) return null;
+            Block best = Blocks[winner];
+            long first = long.MaxValue;
+            int partner = -1;
+            for (int i = absolute.Count - 1; i >= 0; i--)
+            {
+                var segment = absolute[i];
+                int other = segment.Winner;
+                if (other >= 0 && Outranks(Blocks[other], best)) break;
+                int match = other >= 0 && !Outranks(best, Blocks[other]) ? other : tied;
+                if (match < 0) break;
+                partner = match;
+                first = Math.Max(offset, segment.Start);
+                if (first == offset) break;
+            }
+            return first < next ? Conflict(route, action, window, first, winner, partner) : null;
+        }
+
+        static string Conflict(int route, ushort action, uint window, long offset, int winner, int tied)
+        {
+            return $"Providers {winner} and {tied} tie on route {route}, action {action}, window {window} at offset {offset}.";
         }
 
         public Entity Create(EntityManager manager, long startTick = 0)
