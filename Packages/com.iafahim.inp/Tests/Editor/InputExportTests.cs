@@ -1,0 +1,142 @@
+using System;
+using System.IO;
+using Inp.Export;
+using Inp.UnityHost.Editor;
+using NUnit.Framework;
+using UnityEngine;
+using UnityEngine.InputSystem;
+using Object = UnityEngine.Object;
+
+namespace Inp.UnityHost.Tests
+{
+    public sealed class InputExportTests
+    {
+        [Test]
+        public void ExportMatchesPortableComboAndKeepsAuthoredOffsets()
+        {
+            var program = ScriptableObject.CreateInstance<InputProgram>();
+            var profile = ScriptableObject.CreateInstance<InputBindings>();
+            var asset = ScriptableObject.CreateInstance<InputActionAsset>();
+            string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".json");
+            try
+            {
+                var map = asset.AddActionMap("Fight");
+                var light = InputActionReference.Create(map.AddAction("Light", InputActionType.Button));
+                var heavy = InputActionReference.Create(map.AddAction("Heavy", InputActionType.Button));
+                profile.Bindings = new[]
+                {
+                    new ActionBinding { Source = light, Action = 2, Contact = 12 },
+                    new ActionBinding { Source = heavy, Action = 1, Units = 100 }
+                };
+                Configure(program);
+                InputExport.Write(path, program, profile);
+                string json = File.ReadAllText(path);
+                InputExport.Write(path, program, profile);
+                Assert.AreEqual(json, File.ReadAllText(path));
+                Assert.AreEqual(99, program.Checks[1].Rule.FirstStep);
+                var actual = JsonUtility.FromJson<InputDocument>(json);
+                using var ecs = new global::Unity.Entities.World("inp export");
+                var manager = ecs.EntityManager;
+                var entity = program.Create(manager);
+                var rules = manager.GetBuffer<InputRule>(entity);
+                var steps = manager.GetBuffer<InputStep>(entity);
+                Assert.AreEqual(rules.Length, actual.Checks.Length);
+                Assert.AreEqual(steps.Length, actual.Steps.Length);
+                for (int i = 0; i < rules.Length; i++)
+                    Assert.AreEqual(rules[i].Value, actual.Checks[i].Rule);
+                for (int i = 0; i < steps.Length; i++)
+                    Assert.AreEqual(steps[i].Value, actual.Steps[i]);
+
+                Assert.AreEqual(light.action.id.ToString("D"), actual.Bindings[0].SourceId);
+                Assert.AreEqual(heavy.action.id.ToString("D"), actual.Bindings[1].SourceId);
+                string folder = UnityEditor.PackageManager.PackageInfo.FindForAssembly(GetType().Assembly).resolvedPath;
+                string fixture = File.ReadAllText(Path.Combine(folder, "Tests/Editor/combo.json"));
+                var expected = JsonUtility.FromJson<InputDocument>(fixture);
+                for (int i = 0; i < actual.Bindings.Length; i++)
+                    expected.Bindings[i].SourceId = actual.Bindings[i].SourceId;
+                Assert.AreEqual(JsonUtility.ToJson(expected), JsonUtility.ToJson(actual));
+            }
+            finally
+            {
+                File.Delete(path);
+                foreach (var binding in profile.Bindings) Object.DestroyImmediate(binding.Source);
+                Object.DestroyImmediate(asset);
+                Object.DestroyImmediate(profile);
+                Object.DestroyImmediate(program);
+            }
+        }
+
+        static void Configure(InputProgram program)
+        {
+            program.Limits = new Config
+            {
+                Seats = 2, Routes = 2, Actions = 3, History = 32, Rules = 4, Signals = 8, HistoryTicks = 10
+            };
+            program.Mode = ClockMode.External;
+            program.QueueCapacity = 40;
+            program.Routes = new[]
+            {
+                new RouteBinding { Route = 1, Seat = 1, Generation = 3, Target = 42, TargetGeneration = 5 }
+            };
+            program.Checks = new[]
+            {
+                new InputCheck
+                {
+                    Name = "Light", Rule = new Rule { Route = -1, Id = 7, Fire = Fire.EachMatch },
+                    Sequence = new[] { Step.Press(2) }
+                },
+                new InputCheck
+                {
+                    Name = "Rising strike",
+                    Rule = new Rule
+                    {
+                        Route = 1, Id = 19, Slot = 2, FirstStep = 99, Lookback = 4, Priority = -1,
+                        Window = 8, Consume = 1, Outcome = Outcome.Add, Argument = 17
+                    },
+                    Sequence = new[] { Step.Press(2), Step.Press(1).Within(2) }
+                }
+            };
+            program.Blocks = new[]
+            {
+                new Block { Route = 1, Action = 1, Kind = BlockKind.Block, Start = 2, End = 3, Window = 8 }
+            };
+        }
+
+        [Test]
+        public void CancelAndInvalidAssetsPreserveDestination()
+        {
+            var program = ScriptableObject.CreateInstance<InputProgram>();
+            var profile = ScriptableObject.CreateInstance<InputBindings>();
+            string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".json");
+            try
+            {
+                Configure(program);
+                program.Blocks = new[]
+                {
+                    new Block
+                    {
+                        Route = -1, Kind = BlockKind.Provide, Action = 2, Window = 4,
+                        Value = new Sample { Action = 2, Phase = Phase.Value, X = -105, W = 23, Contact = uint.MaxValue }
+                    }
+                };
+                InputExport.Write(path, program);
+                string previous = File.ReadAllText(path);
+                var document = JsonUtility.FromJson<InputDocument>(previous);
+                Assert.IsEmpty(document.Bindings);
+                Assert.AreEqual(program.Blocks[0], document.Blocks[0]);
+                profile.Bindings = new ActionBinding[1];
+                Assert.Throws<InvalidOperationException>(() => InputExport.Write(path, program, profile));
+                program.Checks[1].Sequence[0].Action = 3;
+                InputExport.Write("", program);
+                Assert.Throws<InvalidOperationException>(() => InputExport.Write(path, program));
+                Assert.AreEqual(previous, File.ReadAllText(path));
+            }
+            finally
+            {
+                File.Delete(path);
+                Object.DestroyImmediate(profile);
+                Object.DestroyImmediate(program);
+            }
+        }
+    }
+}

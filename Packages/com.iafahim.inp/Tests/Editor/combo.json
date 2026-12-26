@@ -1,0 +1,154 @@
+{
+  "Version": 1,
+  "Limits": {
+    "Seats": 2,
+    "Actions": 3,
+    "Routes": 2,
+    "History": 32,
+    "Rules": 4,
+    "Signals": 8,
+    "HistoryTicks": 10,
+    "RecordOnlyInWindows": 0
+  },
+  "QueueCapacity": 40,
+  "Mode": 1,
+  "Routes": [
+    {
+      "RouteIndex": 1,
+      "Seat": 1,
+      "Generation": 3,
+      "Target": 42,
+      "TargetGeneration": 5
+    }
+  ],
+  "Checks": [
+    {
+      "Name": "Light",
+      "Rule": {
+        "Route": -1,
+        "Slot": 0,
+        "Start": 0,
+        "End": 0,
+        "FirstStep": 0,
+        "StepCount": 1,
+        "Lookback": 0,
+        "Priority": 0,
+        "Id": 7,
+        "Fire": 1,
+        "Consume": 0,
+        "Outcome": 0,
+        "Argument": 0,
+        "RepeatTicks": 0,
+        "Activation": 0,
+        "Group": 0,
+        "DeferTicks": 0,
+        "Window": 0
+      }
+    },
+    {
+      "Name": "Rising strike",
+      "Rule": {
+        "Route": 1,
+        "Slot": 2,
+        "Start": 0,
+        "End": 0,
+        "FirstStep": 1,
+        "StepCount": 2,
+        "Lookback": 4,
+        "Priority": -1,
+        "Id": 19,
+        "Fire": 0,
+        "Consume": 1,
+        "Outcome": 2,
+        "Argument": 17,
+        "RepeatTicks": 0,
+        "Activation": 0,
+        "Group": 0,
+        "DeferTicks": 0,
+        "Window": 8
+      }
+    }
+  ],
+  "Steps": [
+    {
+      "Kind": 0,
+      "Action": 2,
+      "Qualifier": 0,
+      "Axis": 0,
+      "Flags": 0,
+      "Min": 0,
+      "Max": 0,
+      "MinGap": 0,
+      "MaxGap": 0,
+      "MaxSpan": 0,
+      "Contact": 0
+    },
+    {
+      "Kind": 0,
+      "Action": 2,
+      "Qualifier": 0,
+      "Axis": 0,
+      "Flags": 0,
+      "Min": 0,
+      "Max": 0,
+      "MinGap": 0,
+      "MaxGap": 0,
+      "MaxSpan": 0,
+      "Contact": 0
+    },
+    {
+      "Kind": 0,
+      "Action": 1,
+      "Qualifier": 0,
+      "Axis": 0,
+      "Flags": 8,
+      "Min": 0,
+      "Max": 0,
+      "MinGap": 0,
+      "MaxGap": 2,
+      "MaxSpan": 0,
+      "Contact": 0
+    }
+  ],
+  "Blocks": [
+    {
+      "Route": 1,
+      "Start": 2,
+      "End": 3,
+      "Kind": 2,
+      "Action": 1,
+      "Value": {
+        "Action": 0,
+        "Phase": 0,
+        "X": 0,
+        "Y": 0,
+        "Z": 0,
+        "W": 0,
+        "Contact": 0
+      },
+      "Priority": 0,
+      "Slot": 0,
+      "Window": 8
+    }
+  ],
+  "Bindings": [
+    {
+      "SourceId": "17972b4c-7ec3-4383-8d34-0c7a31c882ee",
+      "Map": "Fight",
+      "Source": "Light",
+      "Action": 2,
+      "Shape": 0,
+      "Units": 0,
+      "Contact": 12
+    },
+    {
+      "SourceId": "c58c2919-86e6-4e2b-bc54-583c710ae7f0",
+      "Map": "Fight",
+      "Source": "Heavy",
+      "Action": 1,
+      "Shape": 0,
+      "Units": 100,
+      "Contact": 0
+    }
+  ]
+}

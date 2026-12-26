@@ -10,6 +10,16 @@ In [Studio](https://github.com/IAFahim/studio), choose **Studio → Build Input 
 
 For a different Unity project, install [the base package](Packages/com.iafahim.inp/package.json) from disk. Choose **GameObject → inp → Input session** to create an editable action map, bindings, checks, a session and a local seat. Read the generated signals in your own host. See the [Unity walkthrough](docs/unity.md) for the details.
 
+## Export an input program
+
+In the Project window select **Moves.asset** (or your own Input Program). Multi-select **Bindings.asset** to include one action profile. Choose **Tools > inp > Export input JSON** and pick a .json destination. Export again after edits. Each file describes one program. An empty `Bindings` array lets a host supply logical actions directly.
+
+[Version 1 JSON](Packages/com.iafahim.inp/Tests/Editor/combo.json) uses UTF-8, case-sensitive public fields and numeric enums from [the core contracts](Packages/com.iafahim.inp/Runtime/Core/Contracts.cs) and [steps](Packages/com.iafahim.inp/Runtime/Core/MatchStep.cs). Preserve array order and reject unknown versions. `Limits` configures the world. `QueueCapacity` and `Mode` describe the host queue and clock (0 fixed, 1 external). Join each seat with its generation and bind each `RouteIndex` to its target and target generation. Each named check has a `Rule` whose zero-based `FirstStep` and `StepCount` select its sequence in `Steps`. Pass rules, steps and `Blocks` to each frame. Supply active windows for nonzero `Window` IDs using the [runtime contract](docs/runtime.md).
+
+Bindings map an external Input System action GUID (`SourceId`, with map and action names for display) to an action number and contact. Shapes 0 through 6 mean button, pulse, scalar, two components, three components, quaternion and pointer delta. Zero units scales normalized values to +/-32767. Positive units scale each source unit. The host supplies device controls, seat pairing, ordered events, clock, window activations and gameplay effects. Keep the source action assets in Unity.
+
+The [.NET test](tests/Inp.Tests/InputExportTests.cs) reads the [document fields](Packages/com.iafahim.inp/Editor/InputDocument.cs) with `System.Text.Json` and `IncludeFields = true`, then runs the combo through `World.Advance`. Run `dotnet test tests/Inp.Tests -c Release --filter InputExportTests` to exercise the timing, block and window cases.
+
 ## Run without Unity
 
 Use a .NET 10 SDK. The library targets both .NET Standard 2.1 and .NET 10. These commands run from the repository root and require no other game library.
