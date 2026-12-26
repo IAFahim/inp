@@ -434,6 +434,20 @@ public unsafe class WorldTests
     }
 
     [Fact]
+    public void OppositeProvidersTieUntilOneWinsOnSlot()
+    {
+        using Arena sim = new();
+        Block down = new() { Kind = BlockKind.Provide, Value = Sample.Button(0, true) };
+        Block up = new() { Kind = BlockKind.Provide, Value = Sample.Button(0, false) };
+        ulong initial = sim.World.Digest();
+        Assert.Equal(Status.AmbiguousBinding, sim.Run(blocks: [down, up]));
+        Assert.Equal(initial, sim.World.Digest());
+        Assert.Equal(Status.AmbiguousBinding, sim.Run(blocks: [up, down]));
+        down.Slot = -1;
+        sim.Check(1, null, [CheckRule()], [Step.Press(0)], [up, down]);
+    }
+
+    [Fact]
     public void WinnerIsIndependentOfProviderSubmissionOrderAndDeferredRiseFiresOnce()
     {
         using Arena a = new();

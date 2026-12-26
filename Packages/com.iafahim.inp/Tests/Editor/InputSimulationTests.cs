@@ -45,6 +45,42 @@ namespace Inp.UnityHost.Tests
         void Tick() => world.GetExistingSystem<InputSimulationSystem>().Update(world.Unmanaged);
 
         static InputEvent Edge(bool down) => new InputEvent { Generation = 1, Value = Sample.Button(0, down) };
+        [Test]
+        public void ProviderValidationAndRecreationIsolateLiveNeighbor()
+        {
+            Entity neighbor = program.Create(manager);
+            ulong digest = manager.GetComponentData<InputRuntime>(neighbor).State.Digest();
+            Block down = new Block { Kind = BlockKind.Provide, Value = Sample.Button(0, true) };
+            Block up = new Block { Kind = BlockKind.Provide, Value = Sample.Button(0, false), Route = -1 };
+            program.Blocks = new[] { down, up };
+            Assert.Throws<System.InvalidOperationException>(() => program.Create(manager));
+            up.Route = 1;
+            program.Blocks[1] = up;
+            Assert.IsNull(program.Validate());
+            up.Route = -1;
+            Block winner = down;
+            winner.Slot = -1;
+            winner.Route = -1;
+            winner.End = 2;
+            program.Blocks = new[] { down, up, winner };
+            Assert.IsNotNull(program.Validate());
+            winner.End = 0;
+            program.Blocks = new[] { down, up, winner };
+            Assert.IsNull(program.Validate());
+            Entity first = program.Create(manager);
+            InputSimulation.Destroy(manager, first);
+            Assert.AreEqual(digest, manager.GetComponentData<InputRuntime>(neighbor).State.Digest());
+            Entity replacement = program.Create(manager);
+            Tick();
+            Assert.AreEqual(1, manager.GetBuffer<InputSignal>(replacement).Length);
+            Assert.AreEqual(0, manager.GetBuffer<InputSignal>(neighbor).Length);
+            InputSimulation.Destroy(manager, replacement);
+            Assert.IsTrue(InputSimulation.Enqueue(manager, neighbor, 1, Edge(true)));
+            Tick();
+            Assert.AreEqual(2, manager.GetBuffer<InputSignal>(neighbor).Length);
+            InputSimulation.Destroy(manager, neighbor);
+        }
+
 
         [Test]
         public void OneSeatCanDriveTwoTargetsInBurstWithoutRepeatingEdges()

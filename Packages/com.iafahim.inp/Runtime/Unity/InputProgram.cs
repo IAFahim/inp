@@ -88,7 +88,51 @@ namespace Inp.UnityHost
                     (block.Kind == BlockKind.Reset && (uint)block.Slot >= (uint)Limits.Rules))
                     return $"Block {i} has an invalid route, action, slot or window.";
             }
+            foreach (var binding in Routes)
+            {
+                foreach (var block in Blocks)
+                {
+                    if (block.Kind != BlockKind.Provide || (block.Route >= 0 && block.Route != binding.Route)) continue;
+                    string error = ProviderConflict(binding.Route, block.Window, block.Value.Action, block.Start);
+                    if (error != null) return error;
+                    if (block.End != 0)
+                    {
+                        error = ProviderConflict(binding.Route, block.Window, block.Value.Action, block.End);
+                        if (error != null) return error;
+                    }
+                }
+            }
             return null;
+        }
+
+        string ProviderConflict(int route, uint window, ushort action, long offset)
+        {
+            if (offset == long.MaxValue) return null;
+            int winner = -1;
+            int tied = -1;
+            for (int i = 0; i < Blocks.Length; i++)
+            {
+                Block block = Blocks[i];
+                if (block.Kind != BlockKind.Provide || block.Value.Action != action ||
+                    (block.Route >= 0 && block.Route != route) || block.Start > offset ||
+                    (block.End != 0 && offset >= block.End)) continue;
+                if (block.Window != window && (block.Window != 0 || block.End != 0)) continue;
+                if (winner >= 0)
+                {
+                    Block best = Blocks[winner];
+                    if (block.Priority == best.Priority && block.Slot == best.Slot)
+                    {
+                        tied = i;
+                        continue;
+                    }
+                    if (block.Priority > best.Priority ||
+                        (block.Priority == best.Priority && block.Slot > best.Slot)) continue;
+                }
+                winner = i;
+                tied = -1;
+            }
+            return tied < 0 ? null :
+                $"Providers {winner} and {tied} tie on route {route}, action {action}, window {window} at offset {offset}.";
         }
 
         public Entity Create(EntityManager manager, long startTick = 0)

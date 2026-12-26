@@ -13,6 +13,45 @@ namespace Inp.UnityHost.Tests
     public sealed class InputExportTests
     {
         [Test]
+        public void WinningProviderTieProtectsExistingExport()
+        {
+            var program = ScriptableObject.CreateInstance<InputProgram>();
+            string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".json");
+            try
+            {
+                program.Routes = new[] { new RouteBinding { Generation = 1, TargetGeneration = 1 } };
+                Block down = new Block { Kind = BlockKind.Provide, Value = Sample.Button(0, true) };
+                Block up = new Block { Kind = BlockKind.Provide, Value = Sample.Button(0, false), Priority = 1 };
+                program.Blocks = new[] { down, up };
+                Assert.IsNull(program.Validate());
+                InputExport.Write(path, program);
+                byte[] original = File.ReadAllBytes(path);
+                program.Blocks[1].Priority = 0;
+                StringAssert.Contains("Providers 0 and 1", program.Validate());
+                Assert.Throws<InvalidOperationException>(() => InputExport.Write(path, program));
+                CollectionAssert.AreEqual(original, File.ReadAllBytes(path));
+
+                program.Blocks[0].End = 2;
+                program.Blocks[1].Start = 2;
+                Assert.IsNull(program.Validate());
+                program.Blocks[0].End = 0;
+                program.Blocks[0].Route = -1;
+                program.Blocks[0].Action = -1;
+                program.Blocks[1].Window = 8;
+                Assert.IsNull(program.Validate());
+                program.Blocks[0].Window = 8;
+                Assert.IsNotNull(program.Validate());
+                program.Blocks[1].Value = Sample.Button(1, false);
+                Assert.IsNull(program.Validate());
+            }
+            finally
+            {
+                File.Delete(path);
+                Object.DestroyImmediate(program);
+            }
+        }
+
+        [Test]
         public void SlotOverlapRequiresSharedWindowOrigin()
         {
             var program = ScriptableObject.CreateInstance<InputProgram>();
