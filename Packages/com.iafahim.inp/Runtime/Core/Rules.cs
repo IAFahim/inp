@@ -33,11 +33,14 @@ namespace Inp
                 m.LastSeen = tick;
                 m.WonGroup = 0;
                 if (rule.Fire == Fire.Once && m.Fired != 0) continue;
-                if (rule.Group != 0 && GroupTaken(rule.Group, frame.Rules, order, memories, i))
+                long earliest = tick - rule.Lookback;
+                if (earliest < m.Floor) earliest = m.Floor;
+                bool lostGroup = rule.Group != 0 && GroupTaken(rule.Group, frame.Rules, order, memories, i);
+                if (lostGroup)
                 {
                     m.Pending = 0;
                     m.Floor = tick + 1;
-                    continue;
+                    if (rule.Fire != Fire.OnRise) continue;
                 }
                 if (Masked(route, steps, rule.StepCount))
                 {
@@ -45,15 +48,13 @@ namespace Inp
                     m.Pending = 0;
                     continue;
                 }
-                long earliest = tick - rule.Lookback;
-                if (earliest < m.Floor) earliest = m.Floor;
                 bool previous = m.True != 0;
                 m.True = 0;
                 while (Matcher.TryMatchAfter(steps, rule.StepCount, history, binding.Count, states,
                     config.Actions, tick, earliest, m.TerminalTick, m.TerminalOrder, matches, out int matched))
                 {
                     m.True = 1;
-                    if (rule.Fire == Fire.OnRise && previous && m.Pending == 0) break;
+                    if (rule.Fire == Fire.OnRise && (lostGroup || (previous && m.Pending == 0))) break;
                     if (m.Fired != 0 && tick - m.FiredTick < rule.RepeatTicks) break;
                     HistoryEvent terminal = matched == 0 ? default : history[matches[matched - 1]];
                     if (rule.DeferTicks != 0)

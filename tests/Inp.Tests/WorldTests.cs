@@ -57,6 +57,32 @@ public unsafe class WorldTests
     static Rule CheckRule(int slot = 0, int first = 0, int length = 1, int route = -1, int back = 0)
         => new() { Id = (uint)(slot + 1), Slot = slot, Route = route, StepCount = length,
             FirstStep = first, Lookback = back, Fire = Fire.EachMatch };
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void GroupLossTracksRiseWithoutConsuming(bool hold)
+    {
+        using Arena sim = new();
+        Rule[] rules = [CheckRule(), CheckRule(1, 1)];
+        rules[0].Group = rules[1].Group = 1;
+        rules[1].Fire = Fire.OnRise;
+        Step[] steps = [Step.Pulse(1), hold ? Step.Hold(0) : Step.Pulse(0)];
+        InputEvent pulse = new() { Value = new Sample { Phase = Phase.Pulse }, Generation = 1 };
+        InputEvent winner = pulse;
+        winner.Value.Action = 1;
+        sim.Check(1, [hold ? Button(0) : pulse], rules, steps);
+        Assert.Equal(2u, sim.World.Signals[0].Id);
+        sim.Check(1, [winner], rules, steps);
+        Assert.Equal(1u, sim.World.Signals[0].Id);
+        sim.Check(hold ? 0 : 1, hold ? null : [pulse], rules, steps);
+        if (!hold) Assert.Equal(2u, sim.World.Signals[0].Id);
+        for (int i = 0; i < sim.World.HistoryCount(0); i++)
+        {
+            Assert.True(sim.World.TryHistory(0, i, out HistoryEvent entry));
+            Assert.Equal(0, entry.Consumed);
+        }
+    }
+
 
     [Fact]
     public void SameTickMultiplicityOrderAndDistinctChords()
