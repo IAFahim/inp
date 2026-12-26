@@ -21,5 +21,7 @@
     <Error Condition="'@(NestedAssembly)' != ''" Text="Nested assembly changes Unity core ownership: @(NestedAssembly)" />
     <Error Condition="'@(MissingSource)' != ''" Text="Missing from $(TargetFramework): @(MissingSource)" />
     <Error Condition="'@(ExtraSource)' != ''" Text="Outside Unity Inp core: @(ExtraSource)" />
+    <Error Condition="$([System.Text.RegularExpressions.Regex]::IsMatch($([System.IO.File]::ReadAllText('%(CoreSource.FullPath)')), '\b(?:UNITY\w*|Unity(?:Engine|Editor)?\b)'))"
+           Text="Unity dependency or platform symbol in shared core: %(CoreSource.Identity)" />
   </Target>
 </Project>
