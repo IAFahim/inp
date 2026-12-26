@@ -50,8 +50,8 @@ namespace Inp
                 }
                 bool previous = m.True != 0;
                 m.True = 0;
-                while (Matcher.TryMatchAfter(steps, rule.StepCount, history, binding.Count, states,
-                    config.Actions, tick, earliest, m.TerminalTick, m.TerminalOrder, matches, out int matched))
+                while (Matcher.MatchValidated(steps, rule.StepCount, history, binding.Count, states,
+                    tick, earliest, m.TerminalTick, m.TerminalOrder, matches, out int matched))
                 {
                     m.True = 1;
                     if (rule.Fire == Fire.OnRise && (lostGroup || (previous && m.Pending == 0))) break;

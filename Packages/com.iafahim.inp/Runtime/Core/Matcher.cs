@@ -68,9 +68,23 @@ namespace Inp
             if (tick < 0 || earliest > tick || count < 0 || count > MaxHistory ||
                 (count > 0 && history == null) || !Valid(steps, stepCount, actionCount)) return false;
 
+            while (count > 0 && history[count - 1].Tick > tick) count--;
+            return MatchValidated(steps, stepCount, history, count, states, tick, earliest, afterTick, afterOrder,
+                indices, out matched);
+        }
+
+        internal static bool MatchValidated(Step* steps, int stepCount, HistoryEvent* history, int count,
+            ActionState* states, long tick, long earliest, long afterTick, uint afterOrder, int* indices, out int matched)
+        {
+            matched = 0;
             int first = 0;
-            while (first < count && history[first].Tick < earliest) first++;
-            while (count > first && history[count - 1].Tick > tick) count--;
+            if (count > 0 && history[0].Tick < earliest)
+            {
+                first = count;
+                while (first > 0 && history[first - 1].Tick >= earliest) first--;
+            }
+            if (stepCount == 1 && !steps->IsLevel && steps->Kind != StepKind.Chord)
+                return SingleEdge(*steps, history, first, count, afterTick, afterOrder, indices, out matched);
             int* edges = stackalloc int[MaxSteps];
             int edgeCount = 0;
             for (int i = 0; i < stepCount; i++)
@@ -86,22 +100,28 @@ namespace Inp
                 else edges[edgeCount++] = i;
             }
             if (edgeCount == 0) return true;
-            if (count - first < edgeCount || indices == null) return false;
             if (edgeCount == 1 && steps[edges[0]].Kind != StepKind.Chord)
-            {
-                for (int i = first; i < count; i++)
-                {
-                    if (!After(history[i], afterTick, afterOrder) || !Edge(steps[edges[0]], history[i], -1)) continue;
-                    indices[0] = i;
-                    matched = 1;
-                    return true;
-                }
-                return false;
-            }
+                return SingleEdge(steps[edges[0]], history, first, count, afterTick, afterOrder, indices, out matched);
+            if (count - first < edgeCount || indices == null) return false;
             if (!Sequence(steps, edges, edgeCount, history, first, count, states, afterTick, afterOrder, indices))
                 return false;
             matched = edgeCount;
             return true;
+        }
+
+        static bool SingleEdge(in Step step, HistoryEvent* history, int first, int count, long afterTick,
+            uint afterOrder, int* indices, out int matched)
+        {
+            matched = 0;
+            if (indices == null) return false;
+            for (int i = first; i < count; i++)
+            {
+                if (!After(history[i], afterTick, afterOrder) || !Edge(step, history[i], -1)) continue;
+                indices[0] = i;
+                matched = 1;
+                return true;
+            }
+            return false;
         }
 
         static bool Level(in Step step, HistoryEvent* history, int first, int count, ActionState* states, long tick)
