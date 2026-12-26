@@ -89,32 +89,45 @@ namespace Inp.UnityHost
                     (block.Kind == BlockKind.Reset && (uint)block.Slot >= (uint)Limits.Rules))
                     return $"Block {i} has an invalid route, action, slot or window.";
             }
-            HashSet<(uint Window, ushort Action, long Offset)> checkedOffsets = null;
+            var actions = new HashSet<ushort>();
             foreach (var binding in Routes)
             {
-                checkedOffsets?.Clear();
+                actions.Clear();
                 foreach (var block in Blocks)
                 {
                     if (block.Kind != BlockKind.Provide || (block.Route >= 0 && block.Route != binding.Route)) continue;
-                    string error = ProviderConflict(binding.Route, block.Window, block.Value.Action, block.Start);
+                    if (!actions.Add(block.Value.Action)) continue;
+                    string error = ValidateProviders(binding.Route, block.Value.Action);
                     if (error != null) return error;
-                    if (block.End != 0)
-                    {
-                        error = ProviderConflict(binding.Route, block.Window, block.Value.Action, block.End);
-                        if (error != null) return error;
-                    }
-                    if (block.Window == 0) continue;
-                    foreach (var absolute in Blocks)
-                    {
-                        if (absolute.Window != 0 || !Provides(absolute, binding.Route, block.Value.Action)) continue;
-                        long offset = absolute.End == 0 ? absolute.Start : absolute.End;
-                        if (offset <= block.Start || (block.End != 0 && offset >= block.End)) continue;
-                        checkedOffsets ??= new HashSet<(uint, ushort, long)>();
-                        if (!checkedOffsets.Add((block.Window, block.Value.Action, offset))) continue;
-                        error = ProviderConflict(binding.Route, block.Window, block.Value.Action, offset);
-                        if (error != null) return error;
-                    }
                 }
+            }
+            return null;
+        }
+
+        string ValidateProviders(int route, ushort action)
+        {
+            var boundaries = new SortedSet<long> { 0 };
+            foreach (var block in Blocks)
+            {
+                if (block.Window != 0 || !Provides(block, route, action)) continue;
+                if (block.Start < long.MaxValue) boundaries.Add(block.Start);
+                if (block.End != 0 && block.End < long.MaxValue) boundaries.Add(block.End);
+            }
+            var absolute = new List<(long Start, int Winner)>();
+            foreach (long tick in boundaries)
+            {
+                int winner = WinningProvider(route, action, 0, tick, out int tied, out _);
+                if (tied >= 0) return Conflict(route, action, 0, tick, winner, tied);
+                absolute.Add((tick, winner));
+            }
+            foreach (var block in Blocks)
+            {
+                if (block.Window == 0 || !Provides(block, route, action)) continue;
+                string error = WindowConflict(route, action, block.Window, block.Start, absolute);
+                if (error != null) return error;
+                if (block.End == 0) continue;
+                error = WindowConflict(route, action, block.Window, block.End, absolute);
+                if (error != null) return error;
             }
             return null;
         }
@@ -131,17 +144,22 @@ namespace Inp.UnityHost
                 (candidate.Priority == best.Priority && candidate.Slot < best.Slot);
         }
 
-        string ProviderConflict(int route, uint window, ushort action, long offset)
+        int WinningProvider(int route, ushort action, uint window, long offset, out int tied, out long next)
         {
-            if (offset == long.MaxValue) return null;
             int winner = -1;
-            int tied = -1;
+            tied = -1;
+            next = long.MaxValue;
             for (int i = 0; i < Blocks.Length; i++)
             {
                 Block block = Blocks[i];
-                if (!Provides(block, route, action) || block.Start > offset ||
-                    (block.End != 0 && offset >= block.End)) continue;
-                if (block.Window != window && (block.Window != 0 || block.End != 0)) continue;
+                if (block.Window != window || !Provides(block, route, action)) continue;
+                if (block.Start > offset)
+                {
+                    next = Math.Min(next, block.Start);
+                    continue;
+                }
+                if (block.End != 0 && offset >= block.End) continue;
+                if (block.End != 0) next = Math.Min(next, block.End);
                 if (winner >= 0)
                 {
                     Block best = Blocks[winner];
@@ -155,17 +173,33 @@ namespace Inp.UnityHost
                 winner = i;
                 tied = -1;
             }
-            if (tied < 0) return null;
-            if (window != 0)
+            return winner;
+        }
+
+        string WindowConflict(int route, ushort action, uint window, long offset, List<(long Start, int Winner)> absolute)
+        {
+            if (offset == long.MaxValue) return null;
+            int winner = WinningProvider(route, action, window, offset, out int tied, out long next);
+            if (winner < 0) return null;
+            Block best = Blocks[winner];
+            long first = long.MaxValue;
+            int partner = -1;
+            for (int i = absolute.Count - 1; i >= 0; i--)
             {
-                Block best = Blocks[winner];
-                foreach (var other in Blocks)
-                {
-                    if (other.Window != 0 || !Provides(other, route, action) ||
-                        other.Start == long.MaxValue || (other.End != 0 && other.End <= offset)) continue;
-                    if (Outranks(other, best)) return null;
-                }
+                var segment = absolute[i];
+                int other = segment.Winner;
+                if (other >= 0 && Outranks(Blocks[other], best)) break;
+                int match = other >= 0 && !Outranks(best, Blocks[other]) ? other : tied;
+                if (match < 0) break;
+                partner = match;
+                first = Math.Max(offset, segment.Start);
+                if (first == offset) break;
             }
+            return first < next ? Conflict(route, action, window, first, winner, partner) : null;
+        }
+
+        static string Conflict(int route, ushort action, uint window, long offset, int winner, int tied)
+        {
             return $"Providers {winner} and {tied} tie on route {route}, action {action}, window {window} at offset {offset}.";
         }
 

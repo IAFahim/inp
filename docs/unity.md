@@ -41,7 +41,7 @@ Rules and blocks use simulation ticks. Start is inclusive, End exclusive, and En
 
 A **Provide** block can synthesize a button or axis. Set Value to the desired sample and assign the active interval. **Takeover** suppresses physical input in that interval. **Clear** consumes buffered events for the selected action, **Block** gates input, **Reset** resets the chosen rule slot, and **Capture** records selected actions when Record Only In Windows is enabled. Action −1 selects all actions for filters.
 
-For each initially bound route and provided action, the lowest priority number wins, then the lowest slot. Validation rejects a tie for first place within one window. At offset 5, for example, an absolute provider starting at tick 5 with End 0 is active for every possible window start. A stronger absolute provider that could still win at tick 5 or later leaves the decision to the simulation. The host supplies actual window starts and durations. Check for `AmbiguousBinding` when advancing those schedules.
+For each initially bound route and provided action, the lowest priority number wins, then the lowest slot. Validation checks absolute ties and each window separately. It rejects a window offset when every possible window start produces a tie for first place there. For example, absolute providers covering [5, 20) and [20, infinity) at the same rank as a window provider cover every possible tick at offset 5. A one-tick gap at 20 or a unique stronger winner there allows a window starting at tick 15 to advance that offset. The host supplies actual window starts and durations. Check for `AmbiguousBinding` when advancing those schedules.
 
 ## Devices, ownership and timing
 

@@ -80,6 +80,8 @@ namespace Inp.UnityHost.Tests
                 program.Blocks[1].Priority = 0;
                 program.Blocks[1].End = 10;
                 Assert.IsNull(program.Validate());
+                program.Blocks[1].End = long.MaxValue;
+                StringAssert.Contains("window 8 at offset 5", program.Validate());
 
                 Block winner = relative;
                 winner.Priority = -1;
@@ -98,6 +100,45 @@ namespace Inp.UnityHost.Tests
                 StringAssert.Contains("window 8 at offset 7", program.Validate());
                 program.Blocks[2].End = 5;
                 StringAssert.Contains("window 8 at offset 5", program.Validate());
+            }
+            finally
+            {
+                Object.DestroyImmediate(program);
+            }
+        }
+
+        [TestCase(0L, 3L, 0L, 5L)]
+        [TestCase(0L, 10L, 5L, 20L)]
+        [TestCase(7L, 10L, 5L, 20L)]
+        [TestCase(int.MaxValue, 2147483649L, int.MaxValue, 2147483650L)]
+        [TestCase(long.MaxValue - 2, long.MaxValue, 0L, long.MaxValue - 1)]
+        public void AbsoluteChainCoversEveryWindowOrigin(long start, long end, long first, long split)
+        {
+            var program = ScriptableObject.CreateInstance<InputProgram>();
+            try
+            {
+                program.Limits.Routes = 2;
+                program.Routes = new[]
+                {
+                    new RouteBinding { Generation = 1, TargetGeneration = 1 },
+                    new RouteBinding { Route = 1, Generation = 1, TargetGeneration = 1 }
+                };
+                Block relative = new Block { Kind = BlockKind.Provide, Window = 8, Start = start, End = end };
+                Block early = new Block { Kind = BlockKind.Provide, Start = first, End = split };
+                Block late = new Block { Kind = BlockKind.Provide, Start = split, End = long.MaxValue };
+                program.Blocks = new[] { relative, early, late };
+                StringAssert.Contains($"window 8 at offset {Math.Max(start, first)}", program.Validate());
+                program.Blocks[2].Route = 1;
+                Assert.IsNull(program.Validate());
+                program.Blocks[2].Route = 0;
+                program.Blocks[2].Priority = -1;
+                Assert.IsNull(program.Validate());
+                program.Blocks[2].Priority = 0;
+                program.Blocks[2].Start = split + 1;
+                program.Blocks[2].End = 0;
+                Assert.IsNull(program.Validate());
+                program.Blocks[2].Start = split;
+                Assert.IsNotNull(program.Validate());
             }
             finally
             {
