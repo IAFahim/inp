@@ -11,6 +11,10 @@
     <Compile Include="$(UnityCore)/**/*.cs" />
   </ItemGroup>
   <Target Name="CheckSharedSources" BeforeTargets="PrepareForBuild">
+    <PropertyGroup>
+      <CommentsAndStrings>//[^\r\n]*|(?s:/\*.*?\*/)|@"(?:""|[^"])*"|"(?:\\.|[^"\\])*"</CommentsAndStrings>
+      <HostDependency>(?m)^\s*#\s*(?:if|elif)\b|\b(?:UNITY(?:_\w+)?|Unity(?:Engine|Editor)?)\b</HostDependency>
+    </PropertyGroup>
     <ItemGroup>
       <CoreSource Include="$(UnityCore)/**/*.cs" />
       <MissingSource Include="@(CoreSource)" Exclude="@(Compile)" />
@@ -21,7 +25,7 @@
     <Error Condition="'@(NestedAssembly)' != ''" Text="Nested assembly changes Unity core ownership: @(NestedAssembly)" />
     <Error Condition="'@(MissingSource)' != ''" Text="Missing from $(TargetFramework): @(MissingSource)" />
     <Error Condition="'@(ExtraSource)' != ''" Text="Outside Unity Inp core: @(ExtraSource)" />
-    <Error Condition="$([System.Text.RegularExpressions.Regex]::IsMatch($([System.IO.File]::ReadAllText('%(CoreSource.FullPath)')), '\b(?:UNITY\w*|Unity(?:Engine|Editor)?\b)'))"
-           Text="Unity dependency or platform symbol in shared core: %(CoreSource.Identity)" />
+    <Error Condition="$([System.Text.RegularExpressions.Regex]::IsMatch($([System.Text.RegularExpressions.Regex]::Replace($([System.IO.File]::ReadAllText('%(CoreSource.FullPath)')), '$(CommentsAndStrings)', ' ')), '$(HostDependency)'))"
+           Text="Unity dependency or conditional compilation in shared core: %(CoreSource.Identity)" />
   </Target>
 </Project>
