@@ -15,6 +15,7 @@ namespace Inp.UnityHost
         public ushort Seat;
         public uint Generation = 1;
         InputFeed feed;
+        InputSession owner;
 
         void OnEnable()
         {
@@ -23,17 +24,18 @@ namespace Inp.UnityHost
             var manager = Session.Simulation.EntityManager;
             if (manager.GetComponentData<InputClock>(Session.Entity).Mode != ClockMode.FixedStep)
                 throw new InvalidOperationException("Use InputFeed with a tick-stamping transport for external sessions.");
-            feed = Session.OpenLocal(Profile, Seat, Generation, Queue, Player);
+            owner = Session;
+            feed = owner.OpenLocal(Profile, Seat, Generation, Queue, Player);
         }
 
         void Queue(InputEvent input)
         {
-            if (Session == null || !Session.IsLive) return;
-            var manager = Session.Simulation.EntityManager;
-            var runtime = manager.GetComponentData<InputRuntime>(Session.Entity);
+            if (owner == null || !owner.IsLive) return;
+            var manager = owner.Simulation.EntityManager;
+            var runtime = manager.GetComponentData<InputRuntime>(owner.Entity);
             if (!runtime.State.Connected(input.Seat, input.Generation)) return;
-            var clock = manager.GetComponentData<InputClock>(Session.Entity);
-            if (clock.Overflow == 0 && !InputSimulation.Enqueue(manager, Session.Entity, clock.NextTick, input))
+            var clock = manager.GetComponentData<InputClock>(owner.Entity);
+            if (clock.Overflow == 0 && !InputSimulation.Enqueue(manager, owner.Entity, clock.NextTick, input))
                 Debug.LogError("Input queue overflow. Recover the pending frame before advancing.", this);
         }
 
@@ -43,6 +45,7 @@ namespace Inp.UnityHost
         {
             feed?.Dispose();
             feed = null;
+            owner = null;
         }
     }
 }

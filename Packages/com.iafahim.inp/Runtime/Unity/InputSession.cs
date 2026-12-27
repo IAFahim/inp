@@ -17,7 +17,7 @@ namespace Inp.UnityHost
         public bool IsLive => Simulation != null && Simulation.IsCreated &&
             Simulation.EntityManager.Exists(Entity) && Simulation.EntityManager.HasComponent<InputClock>(Entity);
 
-        readonly HashSet<ushort> attached = new HashSet<ushort>();
+        readonly Dictionary<ushort, InputFeed> attached = new Dictionary<ushort, InputFeed>();
 
         public InputFeed OpenLocal(InputBindings profile, ushort seat, uint generation, Action<InputEvent> receiver,
             PlayerInput player = null, InputDevice device = null)
@@ -26,7 +26,7 @@ namespace Inp.UnityHost
             var runtime = Simulation.EntityManager.GetComponentData<InputRuntime>(Entity);
             string error = profile.Validate(runtime.State.Limits.Actions);
             if (error != null) throw new ArgumentException(error);
-            if (!runtime.State.Connected(seat, generation) || !attached.Add(seat))
+            if (!runtime.State.Connected(seat, generation) || !attached.TryAdd(seat, null))
                 throw new InvalidOperationException("The seat must be connected and have no existing local feed.");
             if (!runtime.State.JoinLocal(seat, generation))
             {
@@ -36,6 +36,7 @@ namespace Inp.UnityHost
             try
             {
                 var feed = new InputFeed(profile, seat, generation, receiver, player, device);
+                attached[seat] = feed;
                 feed.OnClosed = () => CloseLocal(seat, generation);
                 return feed;
             }
@@ -63,12 +64,20 @@ namespace Inp.UnityHost
             if (IsLive) throw new InvalidOperationException("This session already has an input world.");
             if (Program == null || simulation == null || !simulation.IsCreated)
                 throw new InvalidOperationException("Assign an input program and initialize an ECS world first.");
+            RetireFeeds();
             Entity = Program.Create(simulation.EntityManager);
             Simulation = simulation;
         }
 
+        void RetireFeeds()
+        {
+            foreach (var feed in attached.Values) feed?.Retire();
+            attached.Clear();
+        }
+
         void OnDestroy()
         {
+            RetireFeeds();
             if (Simulation != null && Simulation.IsCreated)
                 InputSimulation.Destroy(Simulation.EntityManager, Entity);
         }

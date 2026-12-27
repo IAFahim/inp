@@ -176,7 +176,15 @@ namespace Inp.UnityHost
             if (!active) foreach (var binding in bindings) binding.Cancel();
         }
 
-        public void Dispose()
+        public void Dispose() => Close(true);
+
+        internal void Retire()
+        {
+            OnClosed = null;
+            Close(false);
+        }
+
+        void Close(bool cancel)
         {
             InputSystem.onDeviceChange -= DeviceChanged;
             InputSystem.onBeforeUpdate -= BeginUpdate;
@@ -185,7 +193,7 @@ namespace Inp.UnityHost
                 binding.Action.performed -= binding.Performed;
                 binding.Action.canceled -= binding.Canceled;
             }
-            Focus(false);
+            if (cancel) Focus(false);
             bindings.Clear();
             foreach (var copy in copies.Values)
             {
