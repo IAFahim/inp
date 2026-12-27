@@ -1,4 +1,5 @@
 ﻿using System.Collections.Generic;
+using System.Reflection;
 using NUnit.Framework;
 using Unity.Collections;
 using UnityEngine;
@@ -123,6 +124,93 @@ namespace Inp.UnityHost.Tests
                 foreach (var feed in feeds) feed.Dispose();
             }
             Assert.AreEqual(0, world.EntityManager.GetComponentData<InputRuntime>(session.Entity).State.LocalPlayers);
+        }
+
+        static void Lifecycle(InputSeat seat, string callback)
+        {
+            var method = typeof(InputSeat).GetMethod(callback, BindingFlags.Instance | BindingFlags.NonPublic);
+            Assert.IsNotNull(method, callback);
+            method.Invoke(seat, null);
+        }
+
+        [Test]
+        public void RetiringAnEnabledSeatCannotCancelAReplacement()
+        {
+            var manager = world.EntityManager;
+            var neighbor = program.Create(manager);
+            var state = manager.GetComponentData<InputRuntime>(neighbor);
+            Assert.IsTrue(state.State.Join(0, 9));
+            var seat = session.gameObject.AddComponent<InputSeat>();
+            seat.Session = session;
+            seat.Profile = profile;
+            try
+            {
+                var prior = session.Entity;
+                Lifecycle(seat, "OnEnable");
+                Press(first.buttonSouth);
+                Assert.AreEqual(1, manager.GetBuffer<QueuedInput>(prior).Length);
+                Assert.AreEqual(Phase.Down, manager.GetBuffer<QueuedInput>(prior)[0].Value.Value.Phase);
+                InputSimulation.Destroy(manager, prior);
+                session.Initialize(world);
+                var replacement = session.Entity;
+                Assert.AreNotEqual(prior, replacement);
+                var next = manager.GetComponentData<InputRuntime>(replacement);
+                Assert.IsTrue(next.State.Join(0, 1));
+                Lifecycle(seat, "OnDisable");
+                Assert.AreEqual(0, manager.GetBuffer<QueuedInput>(replacement).Length);
+                Assert.IsTrue(manager.GetComponentData<InputRuntime>(neighbor).State.Connected(0, 9));
+                Assert.AreEqual(0, manager.GetBuffer<QueuedInput>(neighbor).Length);
+                Release(first.buttonSouth);
+                Lifecycle(seat, "OnEnable");
+                Press(first.buttonSouth);
+                Lifecycle(seat, "OnDisable");
+                var queue = manager.GetBuffer<QueuedInput>(replacement);
+                Assert.AreEqual(2, queue.Length);
+                Assert.AreEqual(Phase.Down, queue[0].Value.Value.Phase);
+                Assert.AreEqual(Phase.Cancel, queue[1].Value.Value.Phase);
+                Assert.AreEqual(0, manager.GetComponentData<InputRuntime>(replacement).State.LocalPlayers);
+            }
+            finally
+            {
+                Lifecycle(seat, "OnDisable");
+                InputSimulation.Destroy(manager, neighbor);
+            }
+        }
+
+        [Test]
+        public void ClosingAnOldFeedDoesNotReleaseTheSameSeatInAnotherWorld()
+        {
+            var oldEvents = new List<InputEvent>();
+            var nextEvents = new List<InputEvent>();
+            using var prior = session.OpenLocal(profile, 0, 1, oldEvents.Add, device: first);
+            Press(first.buttonSouth);
+            Assert.AreEqual(1, oldEvents.Count);
+            using var other = new Unity.Entities.World("Next match");
+            InputSimulation.Destroy(world.EntityManager, session.Entity);
+            session.Initialize(other);
+            var manager = other.EntityManager;
+            try
+            {
+                var runtime = manager.GetComponentData<InputRuntime>(session.Entity);
+                Assert.IsTrue(runtime.State.Join(0, 1));
+                using var current = session.OpenLocal(profile, 0, 1, nextEvents.Add, device: second);
+                prior.Dispose();
+                Assert.AreEqual(1, oldEvents.Count);
+                Assert.AreEqual(1, runtime.State.LocalPlayers);
+                Assert.Throws<System.InvalidOperationException>(() => session.OpenLocal(profile, 0, 1, oldEvents.Add, device: first));
+                Release(first.buttonSouth);
+                PressAndRelease(first.buttonSouth);
+                Assert.AreEqual(1, oldEvents.Count);
+                Assert.IsEmpty(nextEvents);
+                PressAndRelease(second.buttonSouth);
+                Assert.AreEqual(2, nextEvents.Count);
+                Assert.AreEqual(Phase.Down, nextEvents[0].Value.Phase);
+                Assert.AreEqual(Phase.Up, nextEvents[1].Value.Phase);
+            }
+            finally
+            {
+                InputSimulation.Destroy(manager, session.Entity);
+            }
         }
 
         [Test]
