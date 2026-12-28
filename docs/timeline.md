@@ -10,7 +10,20 @@ For Timeline windows, install [inp](../Packages/com.iafahim.inp/package.json) an
 }
 ```
 
-## Author a buffered attack
+## Play on a GameObject
+
+1. Create an **inp/Input program** asset with one bound route. Set both generations to 1. Add one check with ID 5, slot 0, route 0, Window 17, Lookback 0, Each Match and a Press step for action 0.
+2. Add **inp/Input Window Actor** to the listener. Assign the program and set **Check Id** to 5. Wire **On Match** to an inactive finisher object's **GameObject.SetActive** with the checkbox on.
+3. Add **Tl Director** to the player, assign a Timeline to its Playable Director and add an **Input/Window** track. Drag the listener GameObject into the track header. Add a clip, set **Window** to 17 and leave time on either side to test the gaps. Use separate tracks for simultaneous windows. Give each independent listener its own actor.
+4. Connect a UI button's **On Click** to **InputWindowActor.Press**. In Play Mode, click before the clip, then inside it. The second click activates the finisher. Press queues a down and up for action zero. For held buttons or other actions, call `Enqueue(Sample)` and check its return value. Subscribe to `Emitted` for the full `Signal`, including target, tick and check ID.
+
+The actor uses the same Input Program and `Inp.World.Advance` as the other hosts. Each actor owns its own history. This mode uses the Director's tick rate and needs no Input Session, entity creation, baking or ECS simulation. The current input package still installs Entities. The receiver lives in `Inp.Timeline.Director`.
+
+A clip covering ticks 2 through 5 opens the check for ticks 3 through 6. Distinct IDs on concurrent tracks open together. The director evaluates all crossed ticks, including gaps. A forward jump consumes queued changes on its first new tick. Repeating a tick keeps the queue pending. A backward seek clears live input and recognition history, reconstructs gates through the destination and suppresses effects during that replay. On a loop, submit fresh input for the next pass. Disabling the actor clears its pending input and windows. After replacing a listener, assign the new GameObject to the track and rebuild the Playable Director graph.
+
+Set **Queue Capacity** to cover both the peak number of input changes per tick and the number of simultaneous unique windows. A button click takes two changes. An invalid clip ID, window overflow or failed core step stops delivery. Check `LastStatus`, correct the cause and restart playback. The [Director tests](../Packages/com.iafahim.inp.tl/Tests/Director/InputWindowActorTests.cs) exercise these bindings with a manual Playable Director.
+
+## Author a buffered attack with Entities
 
 1. In the input program bind a route to the actor. Add a check with that route, a distinct slot, window 17, lookback 4, one Press step, Once, consume 1 and a Play outcome for the chosen finisher.
 2. Place an **Input/Window** clip on the actor's tl Timeline over the eligible frames and set its Window to 17. Use the game's normal tl baking and playback setup.

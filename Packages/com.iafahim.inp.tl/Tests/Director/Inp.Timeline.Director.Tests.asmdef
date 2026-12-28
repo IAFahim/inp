@@ -1,0 +1,8 @@
+{
+  "name": "Inp.Timeline.Director.Tests",
+  "references": ["Inp", "Inp.Unity", "Inp.Timeline", "Inp.Timeline.Director", "Tl.Core", "Tl.Unity", "Tl.Unity.Tracks", "Unity.Timeline", "UnityEngine.TestRunner"],
+  "overrideReferences": true,
+  "precompiledReferences": ["nunit.framework.dll"],
+  "autoReferenced": false,
+  "defineConstraints": ["UNITY_INCLUDE_TESTS"]
+}
