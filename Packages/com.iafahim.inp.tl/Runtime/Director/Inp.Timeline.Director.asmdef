@@ -1,0 +1,5 @@
+{
+  "name": "Inp.Timeline.Director",
+  "references": ["Inp", "Inp.Unity", "Inp.Timeline", "Tl.Unity", "Tl.Unity.Tracks", "Unity.Timeline", "Unity.Collections"],
+  "allowUnsafeCode": true
+}

@@ -1,5 +1,6 @@
 using Inp.UnityHost;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using Tl.Generated;
 using Tl.Unity.Editor;
@@ -57,6 +58,19 @@ namespace Inp.Timeline.Tests
                 Assert.AreEqual(17u, restored.Window);
                 Assert.AreEqual(2, TlTimelinePacker.Ticks(saved.start, 60));
                 Assert.AreEqual(5, TlTimelinePacker.Ticks(saved.end, 60));
+
+                string directory = Path.Combine(Path.GetTempPath(), System.Guid.NewGuid().ToString("N"));
+                Directory.CreateDirectory(directory);
+                try
+                {
+                    string name = TlExport.ExportJson(new[] { reopened }, directory).Single();
+                    string json = File.ReadAllText(Path.Combine(directory, name + ".json"));
+                    StringAssert.IsMatch(@"""Window""\s*:\s*17\b", json);
+                }
+                finally
+                {
+                    Directory.Delete(directory, true);
+                }
 
                 var baker = default(TlBaker);
                 using var blob = TlTimelinePacker.Pack(reopened, 60, TlTimelinePacker.Catalog, ref baker, reopened, out _);
