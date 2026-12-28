@@ -94,6 +94,7 @@ namespace Inp.UnityHost
         readonly List<Binding> bindings = new List<Binding>();
         readonly Dictionary<InputActionAsset, InputActionAsset> copies = new Dictionary<InputActionAsset, InputActionAsset>();
         bool focused = true;
+        bool closed;
 
         internal InputFeed(InputBindings profile, ushort seat, uint generation, Action<InputEvent> receive,
             PlayerInput player = null, InputDevice device = null)
@@ -186,6 +187,8 @@ namespace Inp.UnityHost
 
         void Close(bool cancel)
         {
+            if (closed) return;
+            closed = true;
             InputSystem.onDeviceChange -= DeviceChanged;
             InputSystem.onBeforeUpdate -= BeginUpdate;
             foreach (var binding in bindings)
@@ -193,17 +196,24 @@ namespace Inp.UnityHost
                 binding.Action.performed -= binding.Performed;
                 binding.Action.canceled -= binding.Canceled;
             }
-            if (cancel) Focus(false);
-            bindings.Clear();
-            foreach (var copy in copies.Values)
+            try
             {
-                copy.Disable();
-                if (Application.isPlaying) Object.Destroy(copy);
-                else Object.DestroyImmediate(copy);
+                if (cancel) Focus(false);
             }
-            copies.Clear();
-            OnClosed?.Invoke();
-            OnClosed = null;
+            finally
+            {
+                bindings.Clear();
+                foreach (var copy in copies.Values)
+                {
+                    copy.Disable();
+                    if (Application.isPlaying) Object.Destroy(copy);
+                    else Object.DestroyImmediate(copy);
+                }
+                copies.Clear();
+                Action onClosed = OnClosed;
+                OnClosed = null;
+                onClosed?.Invoke();
+            }
         }
     }
 }

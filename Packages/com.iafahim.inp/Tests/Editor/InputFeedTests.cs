@@ -214,6 +214,91 @@ namespace Inp.UnityHost.Tests
         }
 
         [Test]
+        public void ClosingFeedCanDisposeItselfFromItsCancelReceiver()
+        {
+            var events = new List<InputEvent>();
+            var neighborEvents = new List<InputEvent>();
+            var replacementEvents = new List<InputEvent>();
+            var manager = world.EntityManager;
+            InputFeed feed = null;
+            using var neighbor = session.OpenLocal(profile, 1023, 2, neighborEvents.Add, device: second);
+            try
+            {
+                feed = session.OpenLocal(profile, 0, 1, input =>
+                {
+                    events.Add(input);
+                    if (input.Value.Phase == Phase.Cancel) feed.Dispose();
+                }, device: first);
+                Press(first.buttonSouth);
+                Press(second.buttonSouth);
+                Assert.AreEqual(2, manager.GetComponentData<InputRuntime>(session.Entity).State.LocalPlayers);
+                Assert.DoesNotThrow(() => feed.Dispose());
+                Assert.AreEqual(2, events.Count);
+                Assert.AreEqual(Phase.Down, events[0].Value.Phase);
+                Assert.AreEqual(Phase.Cancel, events[1].Value.Phase);
+                Assert.AreEqual(1, manager.GetComponentData<InputRuntime>(session.Entity).State.LocalPlayers);
+                Release(first.buttonSouth);
+                PressAndRelease(first.buttonSouth);
+                Assert.AreEqual(2, events.Count);
+                Assert.AreEqual(1, neighborEvents.Count);
+                using var replacement = session.OpenLocal(profile, 0, 1, replacementEvents.Add, device: first);
+                feed.Dispose();
+                PressAndRelease(first.buttonSouth);
+                Assert.AreEqual(2, replacementEvents.Count);
+                Assert.AreEqual(Phase.Down, replacementEvents[0].Value.Phase);
+                Assert.AreEqual(Phase.Up, replacementEvents[1].Value.Phase);
+                Release(second.buttonSouth);
+                Assert.AreEqual(2, neighborEvents.Count);
+                Assert.AreEqual(Phase.Down, neighborEvents[0].Value.Phase);
+                Assert.AreEqual(Phase.Up, neighborEvents[1].Value.Phase);
+                Assert.AreEqual(2, manager.GetComponentData<InputRuntime>(session.Entity).State.LocalPlayers);
+            }
+            finally
+            {
+                feed?.Dispose();
+            }
+        }
+
+        [Test]
+        public void ClosingFeedReleasesItsReservationEvenWhenCancelReceiverThrows()
+        {
+            var events = new List<InputEvent>();
+            var neighborEvents = new List<InputEvent>();
+            var replacementEvents = new List<InputEvent>();
+            var manager = world.EntityManager;
+            var expected = new System.InvalidOperationException("cancel receiver");
+            using var neighbor = session.OpenLocal(profile, 1023, 2, neighborEvents.Add, device: second);
+            using var feed = session.OpenLocal(profile, 0, 1, input =>
+            {
+                events.Add(input);
+                if (input.Value.Phase == Phase.Cancel) throw expected;
+            }, device: first);
+            Press(first.buttonSouth);
+            Press(second.buttonSouth);
+            Assert.AreEqual(2, manager.GetComponentData<InputRuntime>(session.Entity).State.LocalPlayers);
+            Assert.AreSame(expected, Assert.Throws<System.InvalidOperationException>(() => feed.Dispose()));
+            Assert.AreEqual(2, events.Count);
+            Assert.AreEqual(Phase.Down, events[0].Value.Phase);
+            Assert.AreEqual(Phase.Cancel, events[1].Value.Phase);
+            Assert.AreEqual(1, manager.GetComponentData<InputRuntime>(session.Entity).State.LocalPlayers);
+            Release(first.buttonSouth);
+            PressAndRelease(first.buttonSouth);
+            Assert.AreEqual(2, events.Count);
+            Assert.AreEqual(1, neighborEvents.Count);
+            using var replacement = session.OpenLocal(profile, 0, 1, replacementEvents.Add, device: first);
+            feed.Dispose();
+            PressAndRelease(first.buttonSouth);
+            Assert.AreEqual(2, replacementEvents.Count);
+            Assert.AreEqual(Phase.Down, replacementEvents[0].Value.Phase);
+            Assert.AreEqual(Phase.Up, replacementEvents[1].Value.Phase);
+            Release(second.buttonSouth);
+            Assert.AreEqual(2, neighborEvents.Count);
+            Assert.AreEqual(Phase.Down, neighborEvents[0].Value.Phase);
+            Assert.AreEqual(Phase.Up, neighborEvents[1].Value.Phase);
+            Assert.AreEqual(2, manager.GetComponentData<InputRuntime>(session.Entity).State.LocalPlayers);
+        }
+
+        [Test]
         public void VectorAndNeutralUseTheSameAction()
         {
             var events = new List<InputEvent>();
