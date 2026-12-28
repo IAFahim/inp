@@ -167,14 +167,18 @@ namespace Inp.UnityHost
         {
             if (change != InputDeviceChange.Disconnected && change != InputDeviceChange.Disabled &&
                 change != InputDeviceChange.Removed) return;
-            foreach (var binding in bindings)
+            for (int i = 0; i < bindings.Count; i++)
+            {
+                var binding = bindings[i];
                 if (binding.LastDevice == device) binding.Cancel();
+            }
         }
 
         public void Focus(bool active)
         {
             focused = active;
-            if (!active) foreach (var binding in bindings) binding.Cancel();
+            if (!active)
+                for (int i = 0; i < bindings.Count; i++) bindings[i].Cancel();
         }
 
         public void Dispose() => Close(true);

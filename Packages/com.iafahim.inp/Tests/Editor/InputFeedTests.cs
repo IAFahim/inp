@@ -213,8 +213,10 @@ namespace Inp.UnityHost.Tests
             }
         }
 
-        [Test]
-        public void ClosingFeedCanDisposeItselfFromItsCancelReceiver()
+        [TestCase(0)]
+        [TestCase(1)]
+        [TestCase(2)]
+        public void CancellationReceiverCanDisposeItsOwnFeed(int path)
         {
             var events = new List<InputEvent>();
             var neighborEvents = new List<InputEvent>();
@@ -232,7 +234,14 @@ namespace Inp.UnityHost.Tests
                 Press(first.buttonSouth);
                 Press(second.buttonSouth);
                 Assert.AreEqual(2, manager.GetComponentData<InputRuntime>(session.Entity).State.LocalPlayers);
-                Assert.DoesNotThrow(() => feed.Dispose());
+                if (path == 0) Assert.DoesNotThrow(() => feed.Dispose());
+                else if (path == 1) Assert.DoesNotThrow(() => feed.Focus(false));
+                else
+                {
+                    var deviceChanged = typeof(InputFeed).GetMethod("DeviceChanged", BindingFlags.Instance | BindingFlags.NonPublic);
+                    Assert.IsNotNull(deviceChanged);
+                    Assert.DoesNotThrow(() => deviceChanged.Invoke(feed, new object[] { first, InputDeviceChange.Disabled }));
+                }
                 Assert.AreEqual(2, events.Count);
                 Assert.AreEqual(Phase.Down, events[0].Value.Phase);
                 Assert.AreEqual(Phase.Cancel, events[1].Value.Phase);
