@@ -463,6 +463,46 @@ namespace Inp.UnityHost.Tests
         }
 
         [Test]
+        public void ClosingBeforeTheFirstUpdateDoesNotPerformTheRetiredValueAction()
+        {
+            Set(first.leftStick, Vector2.up);
+            Assert.AreEqual(Vector2.up, first.leftStick.ReadValue());
+            var retired = new List<InputEvent>();
+            var current = new List<InputEvent>();
+            using var previous = session.OpenLocal(profile, 0, 1, retired.Add, device: first);
+            var owned = OwnedCopy(previous);
+            var action = owned.FindAction(profile.Bindings[1].Source.action.id);
+            Assert.IsTrue(action.wantsInitialStateCheck);
+            Assert.IsEmpty(retired);
+            previous.Dispose();
+            using var replacement = session.OpenLocal(profile, 0, 1, current.Add, device: first);
+            var retiredActuations = 0;
+            void ObserveRetiredAction(object candidate, InputActionChange change)
+            {
+                if (ReferenceEquals(candidate, action) && change == InputActionChange.ActionPerformed)
+                    retiredActuations++;
+            }
+
+            InputSystem.onActionChange += ObserveRetiredAction;
+            try
+            {
+                InputSystem.Update();
+            }
+            finally
+            {
+                InputSystem.onActionChange -= ObserveRetiredAction;
+            }
+
+            Assert.IsTrue(owned == null);
+            Assert.IsEmpty(retired);
+            Assert.AreEqual(1, current.Count, "The replacement must observe the same already-held control.");
+            Assert.AreEqual(2, current[0].Value.Action);
+            Assert.AreEqual(Phase.Value, current[0].Value.Phase);
+            Assert.AreEqual(32767, current[0].Value.Y);
+            Assert.AreEqual(0, retiredActuations, "The retired action must not perform its initial state check.");
+        }
+
+        [Test]
         public void ClosingFromGlobalActionChangeDefersDestructionAndDropsTheOldOwner()
         {
             var retired = new List<InputEvent>();
