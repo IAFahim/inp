@@ -28,7 +28,9 @@ namespace Inp.Timeline
     {
         public static bool Bind(EntityManager manager, Entity playback, Entity session, int route)
         {
-            if (!manager.Exists(playback) || !manager.HasComponent<InputRuntime>(session)) return false;
+            if (!manager.Exists(playback) || !manager.Exists(session) ||
+                !manager.HasComponent<InputClock>(session) || !manager.HasComponent<InputRuntime>(session) ||
+                !manager.HasBuffer<InputWindow>(session)) return false;
             var runtime = manager.GetComponentData<InputRuntime>(session);
             if ((uint)route >= (uint)runtime.State.Limits.Routes) return false;
             if (!manager.HasComponent<WindowClock>(session))
