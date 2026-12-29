@@ -239,7 +239,7 @@ namespace Inp
                 if (providing && provider.Window != 0)
                     provider.Start += frame.Windows[FindWindow(frame, route, provider.Window)].Start;
                 bool switching = g.Provided != 0 && (!providing || g.ProviderSlot != provider.Slot ||
-                    g.ProviderStart != provider.Start);
+                    g.ProviderPriority != provider.Priority || g.ProviderStart != provider.Start);
                 if (switching || (mute && g.Muted == 0))
                 {
                     if (states[a].Held != 0)
@@ -261,6 +261,7 @@ namespace Inp
                 g.Provider = -1;
                 if (!providing) continue;
                 g.ProviderSlot = provider.Slot;
+                g.ProviderPriority = provider.Priority;
                 g.ProviderStart = provider.Start;
                 if (!Record(route, provider.Value)) return Status.HistoryFull;
             }

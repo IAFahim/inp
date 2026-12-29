@@ -9,7 +9,7 @@ namespace Inp
             public Config Limits;
         }
 
-        const ulong ImageVersion = 0x494E500000000001UL;
+        const ulong ImageVersion = 0x494E500000000002UL;
 
         public long SnapshotBytes => IsCreated ? Aligned(sizeof(Header)) + bankSize : 0;
 

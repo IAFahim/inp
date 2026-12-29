@@ -484,6 +484,57 @@ public unsafe class WorldTests
         sim.Check(1, null, [CheckRule()], [Step.Press(0)], [up, down]);
     }
 
+    [Theory]
+    [InlineData(0, 1, false)]
+    [InlineData(0, 1, true)]
+    [InlineData(int.MinValue, int.MaxValue, false)]
+    [InlineData(int.MinValue, int.MaxValue, true)]
+    public void SameSlotProviderHandoffRestartsTheHeldButton(int firstPriority, int secondPriority, bool reverse)
+    {
+        using Arena sim = new(routes: 2, seats: 2, actions: 1, slots: 2);
+        Block first = new()
+        {
+            Kind = BlockKind.Provide, Route = 0, Slot = 0, End = 1,
+            Priority = firstPriority, Value = Sample.Button(0, true)
+        };
+        Block second = first;
+        second.End = 2;
+        second.Priority = secondPriority;
+        Block[] providers = reverse ? [second, first] : [first, second];
+        Step[] steps = [Step.Release(0), Step.Press(0)];
+        Rule[] checks = [CheckRule(route: 0), CheckRule(slot: 1, first: 1, route: 0)];
+        sim.Check(1, [Button(0, seat: 0), Button(0, seat: 1)], checks, steps, providers);
+        Assert.Equal(2u, sim.World.Signals[0].Id);
+
+        long bytes = sim.World.SnapshotBytes;
+        byte* image = stackalloc byte[(int)bytes];
+        Assert.True(sim.World.Capture(image, bytes));
+        ulong after = 0;
+        for (int attempt = 0; attempt < 2; attempt++)
+        {
+            if (attempt == 1) Assert.True(sim.World.Restore(image, bytes));
+            sim.Check(2, null, checks, steps, providers);
+            Assert.Equal(1u, sim.World.Signals[0].Id);
+            Assert.Equal(Phase.Up, sim.World.Signals[0].Value.Phase);
+            Assert.Equal(2u, sim.World.Signals[1].Id);
+            Assert.Equal(Phase.Down, sim.World.Signals[1].Value.Phase);
+            Assert.True(sim.World.TryRead(0, 0, out var replaced));
+            Assert.Equal(1, replaced.Held);
+            Assert.Equal(1L, replaced.HeldSince);
+            Assert.True(sim.World.TryRead(1, 0, out var neighbor));
+            Assert.Equal(1, neighbor.Held);
+            Assert.Equal(0L, neighbor.HeldSince);
+            Assert.Equal(1, sim.World.HistoryCount(1));
+            if (attempt == 0) after = sim.World.Digest();
+            else Assert.Equal(after, sim.World.Digest());
+        }
+
+        sim.Check(1, [Button(0)], checks, steps, providers);
+        Assert.Equal(Phase.Up, sim.World.Signals[0].Value.Phase);
+        sim.Check(1, [Button(0, false), Button(0)], checks, steps, providers);
+        Assert.Equal(Phase.Down, sim.World.Signals[0].Value.Phase);
+    }
+
     [Fact]
     public void WinnerIsIndependentOfProviderSubmissionOrderAndDeferredRiseFiresOnce()
     {
@@ -575,6 +626,59 @@ public unsafe class WorldTests
         storage[bytes - 1] ^= 1;
         Assert.False(b.World.Restore(storage, bytes, 46));
         Assert.Equal(a.World.Digest(), b.World.Digest());
+    }
+
+    [Fact]
+    public void LocalSnapshotRejectsPriorVersionWithoutChangingActiveProviderOrSignals()
+    {
+        using Arena sim = new(actions: 2, slots: 2);
+        Block provider = new()
+        {
+            Kind = BlockKind.Provide, Route = 0, Priority = 7,
+            Value = Sample.Button(0, true)
+        };
+        Block[] providers = [provider];
+        Step[] steps = [Step.Press(0), Step.Press(1)];
+        Rule[] checks = [CheckRule(), CheckRule(slot: 1, first: 1)];
+        sim.Check(1, null, checks, steps, providers);
+        Assert.Equal(1u, sim.World.Signals[0].Id);
+        long bytes = sim.World.SnapshotBytes;
+        byte* image = stackalloc byte[(int)bytes];
+        Assert.True(sim.World.Capture(image, bytes, 46));
+        ulong currentVersion = *(ulong*)image;
+        ulong capturedDigest = sim.World.Digest();
+
+        sim.Check(1, [Button(1)], checks, steps, providers);
+        Assert.Equal(2u, sim.World.Signals[0].Id);
+        long tick = sim.World.Tick;
+        ulong digest = sim.World.Digest();
+        int signalCount = sim.World.SignalCount;
+        Assert.NotEqual(capturedDigest, digest);
+
+        *(ulong*)image = 0x494E500000000001UL;
+        Assert.False(sim.World.CanRestore(image, bytes, 46));
+        Assert.False(sim.World.Restore(image, bytes, 46));
+        Assert.Equal(tick, sim.World.Tick);
+        Assert.Equal(digest, sim.World.Digest());
+        Assert.Equal(signalCount, sim.World.SignalCount);
+        Assert.Equal(2u, sim.World.Signals[0].Id);
+        Assert.True(sim.World.TryRead(0, 1, out var held));
+        Assert.Equal(1, held.Held);
+        Assert.Equal(1L, held.HeldSince);
+
+        *(ulong*)image = currentVersion;
+        Assert.True(sim.World.CanRestore(image, bytes, 46));
+        Assert.True(sim.World.Restore(image, bytes, 46));
+        Assert.Equal(1L, sim.World.Tick);
+        Assert.Equal(capturedDigest, sim.World.Digest());
+        Assert.Equal(0, sim.World.SignalCount);
+        Assert.True(sim.World.TryRead(0, 1, out var neutral));
+        Assert.Equal(0, neutral.Held);
+
+        sim.Check(0, null, checks, steps, providers);
+        Assert.True(sim.World.TryRead(0, 0, out var stillProvided));
+        Assert.Equal(1, stillProvided.Held);
+        Assert.Equal(0L, stillProvided.HeldSince);
     }
 
     [Fact]
