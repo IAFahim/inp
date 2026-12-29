@@ -67,6 +67,7 @@ namespace Inp.UnityHost.Tests
             {
                 foreach (var mapping in profile.Bindings) Object.DestroyImmediate(mapping.Source);
                 Object.DestroyImmediate(session.gameObject);
+                InputSystem.Update();
                 world.Dispose();
                 Object.DestroyImmediate(program);
                 Object.DestroyImmediate(profile);
@@ -473,12 +474,31 @@ namespace Inp.UnityHost.Tests
             var previous = CloseFromGlobalActionChange(retired, out var owned, out var stayedAlive);
             Assert.IsTrue(stayedAlive, "The owned copy must outlive the native callback.");
             Assert.AreEqual(1, runtime.State.LocalPlayers);
-            InputSystem.Update();
+            var oldAction = owned.FindAction(profile.Bindings[0].Source.action.id);
+            var oldActuations = 0;
+            void ObserveOldAction(object action, InputActionChange change)
+            {
+                if (ReferenceEquals(action, oldAction) && change == InputActionChange.ActionPerformed)
+                    oldActuations++;
+            }
+
+            InputSystem.onActionChange += ObserveOldAction;
+            try
+            {
+                Release(first.buttonSouth, queueEventOnly: true);
+                Press(first.buttonSouth, queueEventOnly: true);
+                Release(first.buttonSouth, queueEventOnly: true);
+                InputSystem.Update();
+            }
+            finally
+            {
+                InputSystem.onActionChange -= ObserveOldAction;
+            }
+            Assert.AreEqual(0, oldActuations, "The retired asset must be disabled before processing new input.");
             Assert.IsTrue(owned == null);
             System.GC.Collect();
             Assert.IsFalse(previous.IsAlive, "No session or deferred callback may retain the closed feed.");
 
-            Release(first.buttonSouth);
             using var current = session.OpenLocal(profile, 0, 1, replacement.Add, device: first);
             PressAndRelease(first.buttonSouth);
             Release(second.buttonSouth);
