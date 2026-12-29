@@ -332,9 +332,7 @@ namespace Inp.UnityHost.Tests
                         survivedDispatch = owned != null;
                         reservedAfterCancel = runtime.State.LocalPlayers;
                     }, device: first);
-                    var copies = typeof(InputFeed).GetField("copies", BindingFlags.Instance | BindingFlags.NonPublic);
-                    Assert.IsNotNull(copies);
-                    owned = ((Dictionary<InputActionAsset, InputActionAsset>)copies.GetValue(old))[asset];
+                    owned = OwnedCopy(old);
                     Press(first.buttonSouth);
                     Press(second.buttonSouth);
                     Assert.AreEqual(2, runtime.State.LocalPlayers);
@@ -351,9 +349,6 @@ namespace Inp.UnityHost.Tests
                     }
                     Assert.IsTrue(survivedDispatch, "Unity still needs the action state during the callback.");
                     Assert.AreEqual(1, reservedAfterCancel, "The callback releases its reservation synchronously.");
-                    InputSystem.Update();
-                    Assert.IsTrue(owned == null, "The retired copy is destroyed at the next safe dispatch boundary.");
-
                     Assert.AreEqual(2, retired.Count);
                     Assert.AreEqual(Phase.Down, retired[0].Value.Phase);
                     Assert.AreEqual(Phase.Cancel, retired[1].Value.Phase);
@@ -368,6 +363,11 @@ namespace Inp.UnityHost.Tests
                     var replacementDevice = InputSystem.AddDevice<Gamepad>();
                     using (var replacement = session.OpenLocal(profile, 0, 1, reopened.Add, device: replacementDevice))
                     {
+                        Assert.IsTrue(owned != null, "The seat can reopen before its retired asset is destroyed.");
+                        old.Dispose();
+                        Assert.AreEqual(2, runtime.State.LocalPlayers);
+                        InputSystem.Update();
+                        Assert.IsTrue(owned == null, "The retired copy is destroyed at the next safe dispatch boundary.");
                         old.Dispose();
                         if (!remove)
                         {
@@ -402,6 +402,73 @@ namespace Inp.UnityHost.Tests
             Assert.IsFalse(asset.enabled);
         }
 
+        InputActionAsset OwnedCopy(InputFeed feed)
+        {
+            var copies = typeof(InputFeed).GetField("copies", BindingFlags.Instance | BindingFlags.NonPublic);
+            Assert.IsNotNull(copies);
+            return ((Dictionary<InputActionAsset, InputActionAsset>)copies.GetValue(feed))[asset];
+        }
+
+        [Test]
+        public void RetiringTheSessionFromNativeCancellationLeavesItsReplacementLive()
+        {
+            var retired = new List<InputEvent>();
+            var reopened = new List<InputEvent>();
+            using var nextWorld = new Unity.Entities.World("Replacement during cancellation");
+            var oldEntity = session.Entity;
+            var oldManager = world.EntityManager;
+            using var prior = session.OpenLocal(profile, 0, 1, input =>
+            {
+                retired.Add(input);
+                if (input.Value.Phase != Phase.Cancel) return;
+                InputSimulation.Destroy(oldManager, oldEntity);
+                session.Initialize(nextWorld);
+            }, device: first);
+            var owned = OwnedCopy(prior);
+            Press(first.buttonSouth);
+            InputSystem.DisableDevice(first);
+            Assert.AreEqual(2, retired.Count);
+            Assert.AreEqual(Phase.Down, retired[0].Value.Phase);
+            Assert.AreEqual(Phase.Cancel, retired[1].Value.Phase);
+            Assert.IsFalse(oldManager.Exists(oldEntity));
+            Assert.AreSame(nextWorld, session.Simulation);
+            Assert.IsTrue(owned != null);
+
+            var runtime = nextWorld.EntityManager.GetComponentData<InputRuntime>(session.Entity);
+            Assert.IsTrue(runtime.State.Join(0, 1));
+            using var current = session.OpenLocal(profile, 0, 1, reopened.Add, device: second);
+            prior.Dispose();
+            Assert.AreEqual(1, runtime.State.LocalPlayers);
+            InputSystem.Update();
+            Assert.IsTrue(owned == null);
+            prior.Dispose();
+            InputSystem.EnableDevice(first);
+            PressAndRelease(first.buttonSouth);
+            Assert.AreEqual(2, retired.Count);
+            Assert.IsEmpty(reopened);
+            PressAndRelease(second.buttonSouth);
+            Assert.AreEqual(2, reopened.Count);
+            Assert.AreEqual(Phase.Down, reopened[0].Value.Phase);
+            Assert.AreEqual(Phase.Up, reopened[1].Value.Phase);
+            Assert.AreEqual(1, runtime.State.LocalPlayers);
+        }
+
+        [Test]
+        public void WarmFeedDispatchDoesNotAllocate()
+        {
+            var received = 0;
+            using var feed = session.OpenLocal(profile, 0, 1, _ => received++, device: first);
+            var send = typeof(InputFeed).GetMethod("Send", BindingFlags.Instance | BindingFlags.NonPublic);
+            Assert.IsNotNull(send);
+            var dispatch = (System.Action<Sample, bool>)send.CreateDelegate(typeof(System.Action<Sample, bool>), feed);
+            var sample = new Sample { Action = 1, Phase = Phase.Pulse };
+            for (var i = 0; i < 32; i++) dispatch(sample, true);
+            var before = System.GC.GetAllocatedBytesForCurrentThread();
+            for (var i = 0; i < 1024; i++) dispatch(sample, true);
+            var bytes = System.GC.GetAllocatedBytesForCurrentThread() - before;
+            Assert.AreEqual(0L, bytes);
+            Assert.AreEqual(1056, received);
+        }
 
         [Test]
         public void VectorAndNeutralUseTheSameAction()
