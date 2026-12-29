@@ -256,7 +256,7 @@ namespace Inp.UnityHost.Tests
                 Assert.AreEqual(light.action.id.ToString("D"), actual.Bindings[0].SourceId);
                 Assert.AreEqual(heavy.action.id.ToString("D"), actual.Bindings[1].SourceId);
                 string folder = UnityEditor.PackageManager.PackageInfo.FindForAssembly(GetType().Assembly).resolvedPath;
-                string fixture = File.ReadAllText(Path.Combine(folder, "Tests/Editor/combo.json"));
+                string fixture = File.ReadAllText(Path.Combine(folder, "Inp.Unity.Tests/combo.json"));
                 var expected = JsonUtility.FromJson<InputDocument>(fixture);
                 for (int i = 0; i < actual.Bindings.Length; i++)
                     expected.Bindings[i].SourceId = actual.Bindings[i].SourceId;

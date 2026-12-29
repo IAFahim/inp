@@ -5,7 +5,7 @@
     <LangVersion>9.0</LangVersion>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
-    <UnityCore>../../Packages/com.iafahim.inp/Runtime/Core</UnityCore>
+    <UnityCore>../../Packages/com.iafahim.inp/Inp</UnityCore>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="$(UnityCore)/**/*.cs" />
