@@ -317,6 +317,9 @@ namespace Inp.UnityHost.Tests
             var manager = world.EntityManager;
             var runtime = manager.GetComponentData<InputRuntime>(session.Entity);
             InputFeed old = null;
+            InputActionAsset owned = null;
+            var survivedDispatch = false;
+            var reservedAfterCancel = -1;
             using (var neighbor = session.OpenLocal(profile, 1023, 2, adjacent.Add, device: second))
             {
                 try
@@ -324,8 +327,14 @@ namespace Inp.UnityHost.Tests
                     old = session.OpenLocal(profile, 0, 1, input =>
                     {
                         retired.Add(input);
-                        if (input.Value.Phase == Phase.Cancel) old.Dispose();
+                        if (input.Value.Phase != Phase.Cancel) return;
+                        old.Dispose();
+                        survivedDispatch = owned != null;
+                        reservedAfterCancel = runtime.State.LocalPlayers;
                     }, device: first);
+                    var copies = typeof(InputFeed).GetField("copies", BindingFlags.Instance | BindingFlags.NonPublic);
+                    Assert.IsNotNull(copies);
+                    owned = ((Dictionary<InputActionAsset, InputActionAsset>)copies.GetValue(old))[asset];
                     Press(first.buttonSouth);
                     Press(second.buttonSouth);
                     Assert.AreEqual(2, runtime.State.LocalPlayers);
@@ -340,7 +349,10 @@ namespace Inp.UnityHost.Tests
                         InputSystem.DisableDevice(first);
                         Assert.IsFalse(first.enabled);
                     }
+                    Assert.IsTrue(survivedDispatch, "Unity still needs the action state during the callback.");
+                    Assert.AreEqual(1, reservedAfterCancel, "The callback releases its reservation synchronously.");
                     InputSystem.Update();
+                    Assert.IsTrue(owned == null, "The retired copy is destroyed at the next safe dispatch boundary.");
 
                     Assert.AreEqual(2, retired.Count);
                     Assert.AreEqual(Phase.Down, retired[0].Value.Phase);
