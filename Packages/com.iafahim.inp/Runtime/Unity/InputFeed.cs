@@ -115,6 +115,7 @@ namespace Inp.UnityHost
             this.receive = receive ?? throw new ArgumentNullException(nameof(receive));
             try
             {
+                InputSystem.onBeforeUpdate += BeginUpdate;
                 foreach (var entry in profile.Bindings)
                 {
                     InputAction source = entry.Source.action;
@@ -139,7 +140,6 @@ namespace Inp.UnityHost
                     if (player == null) action.Enable();
                 }
                 InputSystem.onDeviceChange += DeviceChanged;
-                InputSystem.onBeforeUpdate += BeginUpdate;
             }
             catch
             {
@@ -160,6 +160,11 @@ namespace Inp.UnityHost
 
         void BeginUpdate()
         {
+            if (closed)
+            {
+                FinishDeferredRelease();
+                return;
+            }
             foreach (var binding in bindings) binding.PreviousDelta = default;
         }
 
@@ -221,7 +226,6 @@ namespace Inp.UnityHost
             if (closed) return;
             closed = true;
             InputSystem.onDeviceChange -= DeviceChanged;
-            InputSystem.onBeforeUpdate -= BeginUpdate;
             foreach (var binding in bindings)
             {
                 binding.Action.performed -= binding.Performed;
@@ -249,8 +253,11 @@ namespace Inp.UnityHost
 
         void ReleaseCopies()
         {
-            if (copies.Count == 0) return;
-            InputSystem.onBeforeUpdate += FinishDeferredRelease;
+            if (copies.Count == 0)
+            {
+                InputSystem.onBeforeUpdate -= BeginUpdate;
+                return;
+            }
             if (Application.isPlaying)
             {
                 FinishReleaseNextFrame();
@@ -272,7 +279,7 @@ namespace Inp.UnityHost
         void FinishDeferredRelease()
         {
             if (copies.Count == 0 || nativeDispatchDepth != 0) return;
-            InputSystem.onBeforeUpdate -= FinishDeferredRelease;
+            InputSystem.onBeforeUpdate -= BeginUpdate;
 #if UNITY_EDITOR
             UnityEditor.EditorApplication.delayCall -= FinishDeferredRelease;
             UnityEditor.AssemblyReloadEvents.beforeAssemblyReload -= FinishDeferredRelease;
