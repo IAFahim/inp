@@ -307,6 +307,90 @@ namespace Inp.UnityHost.Tests
             Assert.AreEqual(2, manager.GetComponentData<InputRuntime>(session.Entity).State.LocalPlayers);
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void LosingTheBoundDeviceReleasesOnlyItsOwnSeat(bool remove)
+        {
+            var retired = new List<InputEvent>();
+            var adjacent = new List<InputEvent>();
+            var reopened = new List<InputEvent>();
+            var manager = world.EntityManager;
+            var runtime = manager.GetComponentData<InputRuntime>(session.Entity);
+            InputFeed old = null;
+            using (var neighbor = session.OpenLocal(profile, 1023, 2, adjacent.Add, device: second))
+            {
+                try
+                {
+                    old = session.OpenLocal(profile, 0, 1, input =>
+                    {
+                        retired.Add(input);
+                        if (input.Value.Phase == Phase.Cancel) old.Dispose();
+                    }, device: first);
+                    Press(first.buttonSouth);
+                    Press(second.buttonSouth);
+                    Assert.AreEqual(2, runtime.State.LocalPlayers);
+                    Assert.IsTrue(first.added && first.enabled);
+                    if (remove)
+                    {
+                        InputSystem.RemoveDevice(first);
+                        Assert.IsFalse(first.added);
+                    }
+                    else
+                    {
+                        InputSystem.DisableDevice(first);
+                        Assert.IsFalse(first.enabled);
+                    }
+                    InputSystem.Update();
+
+                    Assert.AreEqual(2, retired.Count);
+                    Assert.AreEqual(Phase.Down, retired[0].Value.Phase);
+                    Assert.AreEqual(Phase.Cancel, retired[1].Value.Phase);
+                    Assert.AreEqual(0, retired[1].Seat);
+                    Assert.AreEqual(1u, retired[1].Generation);
+                    Assert.AreEqual(1, runtime.State.LocalPlayers);
+                    Assert.IsTrue(runtime.State.Connected(0, 1));
+                    Assert.IsTrue(runtime.State.Connected(1023, 2));
+                    Assert.AreEqual(1, adjacent.Count);
+                    Assert.AreEqual(Phase.Down, adjacent[0].Value.Phase);
+
+                    var replacementDevice = InputSystem.AddDevice<Gamepad>();
+                    using (var replacement = session.OpenLocal(profile, 0, 1, reopened.Add, device: replacementDevice))
+                    {
+                        old.Dispose();
+                        if (!remove)
+                        {
+                            InputSystem.EnableDevice(first);
+                            PressAndRelease(first.buttonSouth);
+                        }
+                        Assert.AreEqual(2, runtime.State.LocalPlayers);
+                        Assert.AreEqual(2, retired.Count);
+                        Assert.IsEmpty(reopened);
+                        Release(second.buttonSouth);
+                        Assert.AreEqual(2, adjacent.Count);
+                        Assert.AreEqual(Phase.Up, adjacent[1].Value.Phase);
+                        Assert.AreEqual(1023, adjacent[1].Seat);
+                        Assert.AreEqual(2u, adjacent[1].Generation);
+                        PressAndRelease(replacementDevice.buttonSouth);
+                        Assert.AreEqual(2, reopened.Count);
+                        Assert.AreEqual(Phase.Down, reopened[0].Value.Phase);
+                        Assert.AreEqual(Phase.Up, reopened[1].Value.Phase);
+                        Assert.AreEqual(0, reopened[0].Seat);
+                        Assert.AreEqual(1u, reopened[0].Generation);
+                        Assert.AreEqual(2, adjacent.Count);
+                        Assert.AreEqual(2, retired.Count);
+                    }
+                    Assert.AreEqual(1, runtime.State.LocalPlayers);
+                }
+                finally
+                {
+                    old?.Dispose();
+                }
+            }
+            Assert.AreEqual(0, runtime.State.LocalPlayers);
+            Assert.IsFalse(asset.enabled);
+        }
+
+
         [Test]
         public void VectorAndNeutralUseTheSameAction()
         {
