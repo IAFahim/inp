@@ -273,6 +273,132 @@ namespace Inp.Timeline.Tests
             Assert.AreEqual(0, manager.GetBuffer<InputSignal>(session).Length);
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void BindingRejectsDestroyedSessionDuringCleanupAndPreservesLiveRoutes(bool hadWindowBinding)
+        {
+            using var ecs = new Unity.Entities.World("inp timeline retired session");
+            var manager = ecs.EntityManager;
+            var config = new Config
+            {
+                Seats = 1, Actions = 1, Routes = 2, Rules = 1, History = 16, HistoryTicks = 8, Signals = 4
+            };
+
+            Entity Session(uint firstTarget)
+            {
+                var entity = InputSimulation.Create(manager, config, 8);
+                var runtime = manager.GetComponentData<InputRuntime>(entity);
+                Assert.IsTrue(runtime.State.Join(0, 1));
+                Assert.IsTrue(runtime.State.Bind(0, 0, 1, firstTarget, 1));
+                Assert.IsTrue(runtime.State.Bind(1, 0, 1, firstTarget + 1, 1));
+                manager.GetBuffer<InputRule>(entity).Add(new InputRule
+                {
+                    Value = new Rule { Route = -1, Window = 17, StepCount = 1, Id = 5, Fire = Fire.EachMatch }
+                });
+                manager.GetBuffer<InputStep>(entity).Add(new InputStep { Value = Step.Press(0) });
+                return entity;
+            }
+
+            Entity Source(Entity session, int route)
+            {
+                var source = manager.CreateEntity();
+                manager.AddBuffer<TimelineEvent<WindowVisit>>(source);
+                Assert.IsTrue(TimelineBinding.Bind(manager, source, session, route));
+                return source;
+            }
+
+            void Visit(Entity source)
+            {
+                byte* header = stackalloc byte[Events<WindowVisit>.HeaderBytes];
+                EventRecord<WindowVisit>* rows = stackalloc EventRecord<WindowVisit>[1];
+                var stream = new Events<WindowVisit>(header, rows, 1);
+                stream.Bind(source.Index, 0);
+                Execute(ref stream, 0, FrameFlags.ClipStart);
+                manager.GetBuffer<TimelineEvent<WindowVisit>>(source).Add(new TimelineEvent<WindowVisit> { Record = stream.Item(0) });
+            }
+
+            void Press(Entity session)
+            {
+                long tick = manager.GetComponentData<InputClock>(session).NextTick;
+                Assert.IsTrue(InputSimulation.Enqueue(manager, session, tick, new InputEvent
+                {
+                    Generation = 1, Value = Sample.Button(0, true)
+                }));
+                Assert.IsTrue(InputSimulation.Enqueue(manager, session, tick, new InputEvent
+                {
+                    Generation = 1, Value = Sample.Button(0, false)
+                }));
+            }
+
+            var live = Session(13);
+            var retired = Session(90);
+            var actor = Source(live, 1);
+            var neighbor = Source(live, 0);
+            if (hadWindowBinding) Source(retired, 0);
+            var digest = manager.GetComponentData<InputRuntime>(live).State.Digest();
+            manager.DestroyEntity(retired);
+
+            // DestroyEntity leaves ICleanupComponentData until InputSimulationSystem retires it.
+            Assert.IsTrue(manager.Exists(retired));
+            Assert.IsTrue(manager.HasComponent<InputRuntime>(retired));
+            Assert.IsTrue(manager.GetComponentData<InputRuntime>(retired).State.IsCreated);
+            Assert.IsFalse(manager.HasComponent<InputClock>(retired));
+            Assert.IsFalse(manager.HasBuffer<InputWindow>(retired));
+            Assert.IsFalse(manager.HasComponent<WindowClock>(retired));
+            Assert.IsFalse(manager.HasBuffer<PreviousWindow>(retired));
+            TestContext.WriteLine("Retired session is a cleanup-only entity with its runtime still present");
+
+            for (int attempt = 0; attempt < 3; attempt++)
+            {
+                bool bound = true;
+                Assert.DoesNotThrow(() => { bound = TimelineBinding.Bind(manager, actor, retired, 0); });
+                Assert.IsFalse(bound, "a destroyed session cannot own a playback binding");
+                var binding = manager.GetComponentData<InputTimelineBinding>(actor);
+                Assert.AreEqual(live, binding.Session);
+                Assert.AreEqual(1, binding.Route);
+                Assert.IsFalse(manager.HasComponent<WindowClock>(retired));
+                Assert.IsFalse(manager.HasBuffer<PreviousWindow>(retired));
+                Assert.AreEqual(digest, manager.GetComponentData<InputRuntime>(live).State.Digest());
+            }
+
+            var input = ecs.GetExistingSystem<InputSimulationSystem>();
+            var timeline = ecs.GetOrCreateSystem<TimelineWindowSystem>();
+            input.Update(ecs.Unmanaged);
+            Assert.IsFalse(manager.Exists(retired), "the runtime is still cleaned up normally");
+            Assert.IsFalse(TimelineBinding.Bind(manager, actor, retired, 0));
+
+            Visit(actor);
+            Visit(neighbor);
+            timeline.Update(ecs.Unmanaged);
+            Assert.AreEqual(2, manager.GetBuffer<InputWindow>(live).Length);
+            Press(live);
+            input.Update(ecs.Unmanaged);
+            var signals = manager.GetBuffer<InputSignal>(live);
+            Assert.AreEqual(2, signals.Length);
+            Assert.AreEqual(13u, signals[0].Value.Target);
+            Assert.AreEqual(14u, signals[1].Value.Target);
+
+            var replacement = Session(23);
+            Assert.IsTrue(TimelineBinding.Bind(manager, actor, replacement, 1));
+            var neighborBinding = manager.GetComponentData<InputTimelineBinding>(neighbor);
+            Assert.AreEqual(live, neighborBinding.Session);
+            Assert.AreEqual(0, neighborBinding.Route);
+            Visit(actor);
+            Visit(neighbor);
+            timeline.Update(ecs.Unmanaged);
+            Assert.AreEqual(1, manager.GetBuffer<InputWindow>(live).Length);
+            Assert.AreEqual(0, manager.GetBuffer<InputWindow>(live)[0].Value.Route);
+            Assert.AreEqual(1, manager.GetBuffer<InputWindow>(replacement).Length);
+            Assert.AreEqual(1, manager.GetBuffer<InputWindow>(replacement)[0].Value.Route);
+            Press(live);
+            Press(replacement);
+            input.Update(ecs.Unmanaged);
+            Assert.AreEqual(1, manager.GetBuffer<InputSignal>(live).Length);
+            Assert.AreEqual(13u, manager.GetBuffer<InputSignal>(live)[0].Value.Target);
+            Assert.AreEqual(1, manager.GetBuffer<InputSignal>(replacement).Length);
+            Assert.AreEqual(24u, manager.GetBuffer<InputSignal>(replacement)[0].Value.Target);
+        }
+
         [Test]
         public void MultipleCrossingsAreSortedAndARealRestartRearmsTheWindow()
         {

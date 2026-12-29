@@ -21,7 +21,7 @@ The actor uses the same Input Program and `Inp.World.Advance` as the other hosts
 
 A clip covering ticks 2 through 5 opens the check for ticks 3 through 6. Distinct IDs on concurrent tracks open together. The director evaluates all crossed ticks, including gaps. A forward jump consumes queued changes on its first new tick. Repeating a tick keeps the queue pending. A backward seek clears live input and recognition history, reconstructs gates through the destination and suppresses effects during that replay. On a loop, submit fresh input for the next pass. Disabling the actor clears its pending input and windows. After replacing a listener, assign the new GameObject to the track and rebuild the Playable Director graph.
 
-Set **Queue Capacity** to cover both the peak number of input changes per tick and the number of simultaneous unique windows. A button click takes two changes. An invalid clip ID, window overflow or failed core step stops delivery. Check `LastStatus`, correct the cause and restart playback. The [Director tests](../Packages/com.iafahim.inp.tl/Tests/Director/InputWindowActorTests.cs) exercise these bindings with a manual Playable Director.
+Set **Queue Capacity** to cover both the peak number of input changes per tick and the number of simultaneous unique windows. A button click takes two changes. An invalid clip ID, window overflow or failed core step stops delivery. Check `LastStatus`, correct the cause and restart playback. The [Director tests](../Packages/com.iafahim.inp.tl/Inp.Timeline.Director.Tests/InputWindowActorTests.cs) exercise these bindings with a manual Playable Director.
 
 ## Author a buffered attack with Entities
 
@@ -44,4 +44,4 @@ For rollback, include tl playback, bindings, pending visits, current and previou
 
 ## Verification scope
 
-The [EditMode tests](../Packages/com.iafahim.inp.tl/Tests/Editor/TimelineIntegrationTests.cs) execute the track on real tl frame values, send its event records through ECS, consume an earlier input on one of two routes and exercise closure, restarts, capacity and ordering. They also check reverse, interruption and synthetic suppression. A baked game's PlayMode scene and asset-specific Timeline timing still need to be exercised by the host.
+The [EditMode tests](../Packages/com.iafahim.inp.tl/Inp.Timeline.Tests/TimelineIntegrationTests.cs) execute the track on real tl frame values, send its event records through ECS, consume an earlier input on one of two routes and exercise closure, restarts, capacity and ordering. They also check reverse, interruption and synthetic suppression. A baked game's PlayMode scene and asset-specific Timeline timing still need to be exercised by the host.
