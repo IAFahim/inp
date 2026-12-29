@@ -14,6 +14,6 @@ Read [the guide](README.md), [the plan](PLAN.md) and [the runtime contract](docs
 | Custom policy | Symbols to ordered input words | Compare finite tables with the reference interpreter |
 | Delivery | Signals to target effects | Run the standalone and Studio examples |
 
-Keep `Runtime/Core` shared between Unity and .NET and free of engine or sibling library dependencies. Use unmanaged state and caller-owned buffers there. The optional tl package and Studio sample own integration. Inspect `TryHistory`, `TryRead` and ordered signals when diagnosing a move.
+Keep `Inp/` (inside `Packages/com.iafahim.inp`) shared between Unity and .NET and free of engine or sibling library dependencies. Keep one flat folder per assembly at each package root, named identically to its `.asmdef` `"name"`, with `UNITY_INCLUDE_TESTS` on test assemblies and `versionDefines`+`defineConstraints` on optional integrations. Use unmanaged state and caller-owned buffers there. The optional tl package and Studio sample own integration. Inspect `TryHistory`, `TryRead` and ordered signals when diagnosing a move.
 
 Run the Release build, tests and standalone example from the README. Run both benchmarks when changing hot paths, and the Studio example when changing rollback. In Studio install both packages as testables, check the package audit and run EditMode and PlayMode. Check the XML counts and the log. Do not hand-edit Unity YAML, suppress warnings or add source comments.

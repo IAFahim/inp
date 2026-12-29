@@ -16,11 +16,11 @@ In the Project window select **Moves.asset** (or your own Input Program). Multi-
 
 With the optional Studio Editor tools installed, the same selection enables **Input program** (`com.iafahim.inp`). Studio stages the same program as `input.json` in its chosen export folder.
 
-[Version 1 JSON](Packages/com.iafahim.inp/Tests/Editor/combo.json) uses UTF-8, case-sensitive public fields and numeric enums from [the core contracts](Packages/com.iafahim.inp/Runtime/Core/Contracts.cs) and [steps](Packages/com.iafahim.inp/Runtime/Core/MatchStep.cs). Preserve array order and reject unknown versions. `Limits` configures the world. `QueueCapacity` and `Mode` describe the host queue and clock (0 fixed, 1 external). Join each seat with its generation and bind each `RouteIndex` to its target and target generation. Each named check has a `Rule` whose zero-based `FirstStep` and `StepCount` select its sequence in `Steps`. Pass rules, steps and `Blocks` to each frame. Supply active windows for nonzero `Window` IDs using the [runtime contract](docs/runtime.md).
+[Version 1 JSON](Packages/com.iafahim.inp/Inp.Unity.Tests/combo.json) uses UTF-8, case-sensitive public fields and numeric enums from [the core contracts](Packages/com.iafahim.inp/Inp/Contracts.cs) and [steps](Packages/com.iafahim.inp/Inp/MatchStep.cs). Preserve array order and reject unknown versions. `Limits` configures the world. `QueueCapacity` and `Mode` describe the host queue and clock (0 fixed, 1 external). Join each seat with its generation and bind each `RouteIndex` to its target and target generation. Each named check has a `Rule` whose zero-based `FirstStep` and `StepCount` select its sequence in `Steps`. Pass rules, steps and `Blocks` to each frame. Supply active windows for nonzero `Window` IDs using the [runtime contract](docs/runtime.md).
 
 Bindings map an external Input System action GUID (`SourceId`, with map and action names for display) to an action number and contact. Shapes 0 through 6 mean button, pulse, scalar, two components, three components, quaternion and pointer delta. Zero units scales normalized values to +/-32767. Positive units scale each source unit. The host supplies device controls, seat pairing, ordered events, clock, window activations and gameplay effects. Keep the source action assets in Unity.
 
-The [.NET test](tests/Inp.Tests/InputExportTests.cs) reads the [document fields](Packages/com.iafahim.inp/Editor/InputDocument.cs) with `System.Text.Json` and `IncludeFields = true`, then runs the combo through `World.Advance`. Run `dotnet test tests/Inp.Tests -c Release --filter InputExportTests` to exercise the timing, block and window cases.
+The [.NET test](tests/Inp.Tests/InputExportTests.cs) reads the [document fields](Packages/com.iafahim.inp/Inp.Unity.Editor/InputDocument.cs) with `System.Text.Json` and `IncludeFields = true`, then runs the combo through `World.Advance`. Run `dotnet test tests/Inp.Tests -c Release --filter InputExportTests` to exercise the timing, block and window cases.
 
 ## Run without Unity
 
@@ -34,7 +34,7 @@ dotnet run --project benchmarks/Inp.Bench -c Release --no-build
 dotnet run --project benchmarks/Inp.Bench -c Release --no-build -- --network
 ```
 
-Reference [Inp.csproj](src/Inp/Inp.csproj) and enable unsafe blocks in the host. It builds the same [core sources](Packages/com.iafahim.inp/Runtime/Core) as the Unity package. The core contains no device driver, managed service, Unity type or Studio dependency. Its state lives in caller-owned native memory. Unity's Input System handles hardware, action maps, pairing and rebinding.
+Reference [Inp.csproj](src/Inp/Inp.csproj) and enable unsafe blocks in the host. It builds the same [core sources](Packages/com.iafahim.inp/Inp) as the Unity package. The core contains no device driver, managed service, Unity type or Studio dependency. Its state lives in caller-owned native memory. Unity's Input System handles hardware, action maps, pairing and rebinding.
 
 ## What runs each tick
 
