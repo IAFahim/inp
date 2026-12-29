@@ -1,12 +1,15 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Runtime.ExceptionServices;
+using Unity.Scripting.LifecycleManagement;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using Object = UnityEngine.Object;
 
 namespace Inp.UnityHost
 {
-    public sealed class InputFeed : IDisposable
+    [AutoStaticsCleanup]
+    public sealed partial class InputFeed : IDisposable
     {
         sealed class Binding
         {
@@ -19,7 +22,7 @@ namespace Inp.UnityHost
 
             public void Performed(InputAction.CallbackContext context)
             {
-                if (!Feed.focused) return;
+                if (Feed.closed || !Feed.focused) return;
                 LastDevice = context.control.device;
                 var sample = new Sample { Action = Mapping.Action, Contact = Mapping.Contact, Phase = Phase.Value };
                 Vector4 value = default;
@@ -58,16 +61,16 @@ namespace Inp.UnityHost
                 sample.Z = Quantize(value.z, Mapping.Units);
                 sample.W = Quantize(value.w, Mapping.Units);
                 Active = sample.Phase == Phase.Down || sample.Phase == Phase.Value;
-                Feed.Send(sample);
+                Feed.Send(sample, nativeCallback: true);
             }
 
             public void Canceled(InputAction.CallbackContext context)
             {
                 if (Mapping.Shape == InputShape.PointerDelta) PreviousDelta = default;
-                if (!Active) return;
+                if (Feed.closed || !Active) return;
                 if (LastDevice == null || !LastDevice.added || !LastDevice.enabled || !Feed.focused)
                 {
-                    Cancel();
+                    Cancel(nativeCallback: true);
                     return;
                 }
                 Active = false;
@@ -75,17 +78,19 @@ namespace Inp.UnityHost
                 {
                     Action = Mapping.Action, Contact = Mapping.Contact,
                     Phase = Mapping.Shape == InputShape.Button ? Phase.Up : Phase.Value
-                });
+                }, nativeCallback: true);
             }
 
-            public void Cancel()
+            public void Cancel(bool nativeCallback = false)
             {
                 PreviousDelta = default;
                 if (!Active) return;
                 Active = false;
-                Feed.Send(new Sample { Action = Mapping.Action, Contact = Mapping.Contact, Phase = Phase.Cancel });
+                Feed.Send(new Sample { Action = Mapping.Action, Contact = Mapping.Contact, Phase = Phase.Cancel }, nativeCallback);
             }
         }
+
+        static int nativeDispatchDepth;
 
         readonly ushort seat;
         readonly uint generation;
@@ -110,6 +115,7 @@ namespace Inp.UnityHost
             this.receive = receive ?? throw new ArgumentNullException(nameof(receive));
             try
             {
+                InputSystem.onBeforeUpdate += BeginUpdate;
                 foreach (var entry in profile.Bindings)
                 {
                     InputAction source = entry.Source.action;
@@ -134,7 +140,6 @@ namespace Inp.UnityHost
                     if (player == null) action.Enable();
                 }
                 InputSystem.onDeviceChange += DeviceChanged;
-                InputSystem.onBeforeUpdate += BeginUpdate;
             }
             catch
             {
@@ -155,30 +160,57 @@ namespace Inp.UnityHost
 
         void BeginUpdate()
         {
+            if (closed)
+            {
+                FinishDeferredRelease();
+                return;
+            }
             foreach (var binding in bindings) binding.PreviousDelta = default;
         }
 
-        void Send(Sample sample)
+        void Send(Sample sample, bool nativeCallback)
         {
-            receive(new InputEvent { Seat = seat, Generation = generation, Value = sample });
+            if (nativeCallback) nativeDispatchDepth++;
+            try
+            {
+                receive(new InputEvent { Seat = seat, Generation = generation, Value = sample });
+            }
+            finally
+            {
+                if (nativeCallback) nativeDispatchDepth--;
+            }
         }
 
         void DeviceChanged(InputDevice device, InputDeviceChange change)
         {
             if (change != InputDeviceChange.Disconnected && change != InputDeviceChange.Disabled &&
                 change != InputDeviceChange.Removed) return;
-            for (int i = 0; i < bindings.Count; i++)
-            {
-                var binding = bindings[i];
-                if (binding.LastDevice == device) binding.Cancel();
-            }
+            CancelBindings(device, nativeCallback: true);
         }
 
         public void Focus(bool active)
         {
             focused = active;
-            if (!active)
-                for (int i = 0; i < bindings.Count; i++) bindings[i].Cancel();
+            if (!active) CancelBindings(null, nativeCallback: false);
+        }
+
+        void CancelBindings(InputDevice device, bool nativeCallback)
+        {
+            Exception failure = null;
+            for (int i = 0; i < bindings.Count; i++)
+            {
+                var binding = bindings[i];
+                if (device != null && binding.LastDevice != device) continue;
+                try
+                {
+                    binding.Cancel(nativeCallback);
+                }
+                catch (Exception problem)
+                {
+                    failure ??= problem;
+                }
+            }
+            if (failure != null) ExceptionDispatchInfo.Capture(failure).Throw();
         }
 
         public void Dispose() => Close(true);
@@ -194,7 +226,6 @@ namespace Inp.UnityHost
             if (closed) return;
             closed = true;
             InputSystem.onDeviceChange -= DeviceChanged;
-            InputSystem.onBeforeUpdate -= BeginUpdate;
             foreach (var binding in bindings)
             {
                 binding.Action.performed -= binding.Performed;
@@ -207,17 +238,60 @@ namespace Inp.UnityHost
             finally
             {
                 bindings.Clear();
-                foreach (var copy in copies.Values)
+                try
                 {
-                    copy.Disable();
-                    if (Application.isPlaying) Object.Destroy(copy);
-                    else Object.DestroyImmediate(copy);
+                    ReleaseCopies();
                 }
-                copies.Clear();
-                Action onClosed = OnClosed;
-                OnClosed = null;
-                onClosed?.Invoke();
+                finally
+                {
+                    Action onClosed = OnClosed;
+                    OnClosed = null;
+                    onClosed?.Invoke();
+                }
             }
+        }
+
+        void ReleaseCopies()
+        {
+            if (copies.Count == 0)
+            {
+                InputSystem.onBeforeUpdate -= BeginUpdate;
+                return;
+            }
+            if (Application.isPlaying)
+            {
+                FinishReleaseNextFrame();
+                return;
+            }
+#if UNITY_EDITOR
+            UnityEditor.EditorApplication.delayCall += FinishDeferredRelease;
+            UnityEditor.AssemblyReloadEvents.beforeAssemblyReload += FinishDeferredRelease;
+            UnityEditor.EditorApplication.quitting += FinishDeferredRelease;
+#endif
+        }
+
+        async void FinishReleaseNextFrame()
+        {
+            await Awaitable.NextFrameAsync();
+            FinishDeferredRelease();
+        }
+
+        void FinishDeferredRelease()
+        {
+            if (copies.Count == 0 || nativeDispatchDepth != 0) return;
+            InputSystem.onBeforeUpdate -= BeginUpdate;
+#if UNITY_EDITOR
+            UnityEditor.EditorApplication.delayCall -= FinishDeferredRelease;
+            UnityEditor.AssemblyReloadEvents.beforeAssemblyReload -= FinishDeferredRelease;
+            UnityEditor.EditorApplication.quitting -= FinishDeferredRelease;
+#endif
+            foreach (var copy in copies.Values)
+            {
+                copy.Disable();
+                if (Application.isPlaying) Object.Destroy(copy);
+                else Object.DestroyImmediate(copy);
+            }
+            copies.Clear();
         }
     }
 }
