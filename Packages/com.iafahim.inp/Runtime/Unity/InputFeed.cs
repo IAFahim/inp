@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Runtime.ExceptionServices;
 using Unity.Scripting.LifecycleManagement;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -179,18 +180,32 @@ namespace Inp.UnityHost
         {
             if (change != InputDeviceChange.Disconnected && change != InputDeviceChange.Disabled &&
                 change != InputDeviceChange.Removed) return;
-            for (int i = 0; i < bindings.Count; i++)
-            {
-                var binding = bindings[i];
-                if (binding.LastDevice == device) binding.Cancel(nativeCallback: true);
-            }
+            CancelBindings(device, nativeCallback: true);
         }
 
         public void Focus(bool active)
         {
             focused = active;
-            if (!active)
-                for (int i = 0; i < bindings.Count; i++) bindings[i].Cancel();
+            if (!active) CancelBindings(null, nativeCallback: false);
+        }
+
+        void CancelBindings(InputDevice device, bool nativeCallback)
+        {
+            Exception failure = null;
+            for (int i = 0; i < bindings.Count; i++)
+            {
+                var binding = bindings[i];
+                if (device != null && binding.LastDevice != device) continue;
+                try
+                {
+                    binding.Cancel(nativeCallback);
+                }
+                catch (Exception problem)
+                {
+                    failure ??= problem;
+                }
+            }
+            if (failure != null) ExceptionDispatchInfo.Capture(failure).Throw();
         }
 
         public void Dispose() => Close(true);
@@ -235,12 +250,12 @@ namespace Inp.UnityHost
         void ReleaseCopies()
         {
             if (copies.Count == 0) return;
-            if (nativeDispatchDepth == 0)
+            InputSystem.onBeforeUpdate += FinishDeferredRelease;
+            if (Application.isPlaying)
             {
-                DestroyCopies();
+                FinishReleaseNextFrame();
                 return;
             }
-            InputSystem.onAfterUpdate += FinishDeferredRelease;
 #if UNITY_EDITOR
             UnityEditor.EditorApplication.delayCall += FinishDeferredRelease;
             UnityEditor.AssemblyReloadEvents.beforeAssemblyReload += FinishDeferredRelease;
@@ -248,20 +263,21 @@ namespace Inp.UnityHost
 #endif
         }
 
+        async void FinishReleaseNextFrame()
+        {
+            await Awaitable.NextFrameAsync();
+            FinishDeferredRelease();
+        }
+
         void FinishDeferredRelease()
         {
-            if (nativeDispatchDepth != 0) return;
-            InputSystem.onAfterUpdate -= FinishDeferredRelease;
+            if (copies.Count == 0 || nativeDispatchDepth != 0) return;
+            InputSystem.onBeforeUpdate -= FinishDeferredRelease;
 #if UNITY_EDITOR
             UnityEditor.EditorApplication.delayCall -= FinishDeferredRelease;
             UnityEditor.AssemblyReloadEvents.beforeAssemblyReload -= FinishDeferredRelease;
             UnityEditor.EditorApplication.quitting -= FinishDeferredRelease;
 #endif
-            DestroyCopies();
-        }
-
-        void DestroyCopies()
-        {
             foreach (var copy in copies.Values)
             {
                 copy.Disable();
