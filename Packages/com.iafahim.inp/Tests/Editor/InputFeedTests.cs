@@ -2,6 +2,7 @@
 using System.Reflection;
 using NUnit.Framework;
 using Unity.Collections;
+using Unity.Entities;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
@@ -400,6 +401,133 @@ namespace Inp.UnityHost.Tests
             }
             Assert.AreEqual(0, runtime.State.LocalPlayers);
             Assert.IsFalse(asset.enabled);
+        }
+
+        [Test]
+        public void ThrowingOneCancelDoesNotLeaveAnotherActionHeldAfterReopening()
+        {
+            var guard = asset.actionMaps[0].AddAction("Guard", InputActionType.Button, "<Gamepad>/buttonNorth");
+            Object.DestroyImmediate(profile.Bindings[1].Source);
+            profile.Bindings[1] = new ActionBinding { Source = InputActionReference.Create(guard), Action = 2, Shape = InputShape.Button };
+            var manager = world.EntityManager;
+            var entity = session.Entity;
+            var runtime = manager.GetComponentData<InputRuntime>(entity);
+            Assert.IsTrue(runtime.State.Bind(0, 0, 1, 42, 1));
+            var phases = new List<(ushort action, Phase phase)>();
+            var expected = new System.InvalidOperationException("fire cancel receiver");
+
+            void Queue(InputEvent input)
+            {
+                phases.Add((input.Value.Action, input.Value.Phase));
+                var tick = manager.GetComponentData<InputClock>(entity).NextTick;
+                Assert.IsTrue(InputSimulation.Enqueue(manager, entity, tick, input));
+            }
+
+            void TickAndCheck(bool fireHeld, bool guardHeld)
+            {
+                world.GetExistingSystem<InputSimulationSystem>().Update(world.Unmanaged);
+                Assert.AreEqual(Status.Ok, manager.GetComponentData<InputClock>(entity).LastStatus);
+                var state = manager.GetComponentData<InputRuntime>(entity).State;
+                Assert.IsTrue(state.TryRead(0, 1, out var fire));
+                Assert.IsTrue(state.TryRead(0, 2, out var guardState));
+                Assert.AreEqual(fireHeld, fire.Held != 0);
+                Assert.AreEqual(guardHeld, guardState.Held != 0);
+            }
+
+            using var prior = session.OpenLocal(profile, 0, 1, input =>
+            {
+                Queue(input);
+                if (input.Value.Action == 1 && input.Value.Phase == Phase.Cancel) throw expected;
+            }, device: first);
+            Press(first.buttonSouth);
+            Press(first.buttonNorth);
+            TickAndCheck(fireHeld: true, guardHeld: true);
+            Assert.AreSame(expected, Assert.Throws<System.InvalidOperationException>(() => prior.Dispose()));
+            Assert.AreEqual(0, runtime.State.LocalPlayers);
+
+            using var current = session.OpenLocal(profile, 0, 1, Queue, device: second);
+            TickAndCheck(fireHeld: false, guardHeld: false);
+            CollectionAssert.AreEqual(new[] { ((ushort)1, Phase.Down), ((ushort)2, Phase.Down), ((ushort)1, Phase.Cancel), ((ushort)2, Phase.Cancel) }, phases);
+            prior.Dispose();
+            Assert.AreEqual(1, runtime.State.LocalPlayers);
+            Release(first.buttonSouth);
+            Release(first.buttonNorth);
+            Press(second.buttonNorth);
+            TickAndCheck(fireHeld: false, guardHeld: true);
+            Release(second.buttonNorth);
+            TickAndCheck(fireHeld: false, guardHeld: false);
+            Assert.AreEqual(6, phases.Count);
+            Assert.AreEqual(((ushort)2, Phase.Down), phases[4]);
+            Assert.AreEqual(((ushort)2, Phase.Up), phases[5]);
+        }
+
+        [Test]
+        public void ClosingFromGlobalActionChangeDefersDestructionAndDropsTheOldOwner()
+        {
+            var retired = new List<InputEvent>();
+            var adjacent = new List<InputEvent>();
+            var replacement = new List<InputEvent>();
+            var runtime = world.EntityManager.GetComponentData<InputRuntime>(session.Entity);
+            using var neighbor = session.OpenLocal(profile, 1023, 2, adjacent.Add, device: second);
+            Press(second.buttonSouth);
+            var previous = CloseFromGlobalActionChange(retired, out var owned, out var stayedAlive);
+            Assert.IsTrue(stayedAlive, "The owned copy must outlive the native callback.");
+            Assert.AreEqual(1, runtime.State.LocalPlayers);
+            InputSystem.Update();
+            Assert.IsTrue(owned == null);
+            System.GC.Collect();
+            Assert.IsFalse(previous.IsAlive, "No session or deferred callback may retain the closed feed.");
+
+            Release(first.buttonSouth);
+            using var current = session.OpenLocal(profile, 0, 1, replacement.Add, device: first);
+            PressAndRelease(first.buttonSouth);
+            Release(second.buttonSouth);
+            Assert.AreEqual(2, retired.Count);
+            Assert.AreEqual(Phase.Down, retired[0].Value.Phase);
+            Assert.AreEqual(Phase.Cancel, retired[1].Value.Phase);
+            Assert.AreEqual(2, replacement.Count);
+            Assert.AreEqual(Phase.Down, replacement[0].Value.Phase);
+            Assert.AreEqual(Phase.Up, replacement[1].Value.Phase);
+            Assert.AreEqual(0, replacement[0].Seat);
+            Assert.AreEqual(1u, replacement[0].Generation);
+            Assert.AreEqual(2, adjacent.Count);
+            Assert.AreEqual(Phase.Down, adjacent[0].Value.Phase);
+            Assert.AreEqual(Phase.Up, adjacent[1].Value.Phase);
+            Assert.AreEqual(2, runtime.State.LocalPlayers);
+        }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        System.WeakReference CloseFromGlobalActionChange(List<InputEvent> retired, out InputActionAsset owned, out bool stayedAlive)
+        {
+            using var prior = session.OpenLocal(profile, 0, 1, retired.Add, device: first);
+            var copy = OwnedCopy(prior);
+            using var trigger = new InputAction(binding: "<Gamepad>/buttonWest", type: InputActionType.Button);
+            trigger.Enable();
+            Press(first.buttonSouth);
+            Press(second.buttonWest);
+            var calls = 0;
+            var survived = false;
+            void OnActionChange(object action, InputActionChange change)
+            {
+                if (!ReferenceEquals(action, trigger) || change != InputActionChange.ActionCanceled) return;
+                calls++;
+                prior.Dispose();
+                survived = copy != null;
+            }
+
+            InputSystem.onActionChange += OnActionChange;
+            try
+            {
+                Release(second.buttonWest);
+            }
+            finally
+            {
+                InputSystem.onActionChange -= OnActionChange;
+            }
+            Assert.AreEqual(1, calls);
+            owned = copy;
+            stayedAlive = survived;
+            return new System.WeakReference(prior);
         }
 
         InputActionAsset OwnedCopy(InputFeed feed)
