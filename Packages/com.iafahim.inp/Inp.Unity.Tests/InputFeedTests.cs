@@ -1,10 +1,12 @@
-﻿using System.Collections.Generic;
+﻿using System.Collections;
+using System.Collections.Generic;
 using System.Reflection;
 using NUnit.Framework;
 using Unity.Collections;
 using Unity.Entities;
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.TestTools;
 
 namespace Inp.UnityHost.Tests
 {
@@ -177,60 +179,6 @@ namespace Inp.UnityHost.Tests
                 Lifecycle(seat, "OnDisable");
                 InputSimulation.Destroy(manager, neighbor);
             }
-        }
-
-        [Test]
-        public void DestroyedSessionCannotRecreateAnInputWorld()
-        {
-            var manager = world.EntityManager;
-            using var sessions = manager.CreateEntityQuery(ComponentType.ReadOnly<InputClock>());
-            int baseline = sessions.CalculateEntityCount();
-            var neighbor = session.Entity;
-            ulong digest = manager.GetComponentData<InputRuntime>(neighbor).State.Digest();
-            var host = new GameObject("Retired session");
-            host.SetActive(false);
-            var retired = host.AddComponent<InputSession>();
-            retired.Program = program;
-            try
-            {
-                retired.Initialize(world);
-                host.SetActive(true);
-                Assert.IsTrue(retired.IsLive);
-                Assert.AreEqual(baseline + 1, sessions.CalculateEntityCount());
-
-                var firstEntity = retired.Entity;
-                InputSimulation.Destroy(manager, firstEntity);
-                Assert.IsFalse(retired.IsLive);
-                retired.Initialize(world);
-                var replacement = retired.Entity;
-                Assert.AreNotEqual(firstEntity, replacement);
-                Assert.IsTrue(retired.IsLive);
-                Assert.AreEqual(baseline + 1, sessions.CalculateEntityCount());
-
-                Object.DestroyImmediate(retired);
-                Assert.IsTrue(retired == null);
-                Assert.IsFalse(ReferenceEquals(retired, null));
-                Assert.IsFalse(manager.Exists(replacement));
-                Assert.AreEqual(baseline, sessions.CalculateEntityCount());
-
-                System.Exception error = null;
-                try { retired.Initialize(world); }
-                catch (System.Exception caught) { error = caught; }
-                int count = sessions.CalculateEntityCount();
-                var actual = new[] { error?.GetType().Name ?? "No exception", count.ToString() };
-                Assert.IsTrue(manager.Exists(neighbor));
-                Assert.AreEqual(digest, manager.GetComponentData<InputRuntime>(neighbor).State.Digest());
-                CollectionAssert.AreEqual(new[] { "ObjectDisposedException", baseline.ToString() },
-                    actual, "Destroyed component must not create another input entity");
-            }
-            finally
-            {
-                if (retired != null) Object.DestroyImmediate(retired);
-                InputSimulation.Destroy(manager, retired.Entity);
-                Object.DestroyImmediate(host);
-            }
-            Assert.AreEqual(baseline, sessions.CalculateEntityCount());
-            Assert.AreEqual(digest, manager.GetComponentData<InputRuntime>(neighbor).State.Digest());
         }
 
         [Test]
@@ -775,4 +723,92 @@ namespace Inp.UnityHost.Tests
             Assert.AreEqual(2048, InputFeed.Quantize(204.8f, 10));
         }
     }
+
+    public sealed class InputSessionLifecycleTests
+    {
+        [UnityTearDown]
+        public IEnumerator ReturnToEditMode()
+        {
+            if (Application.isPlaying) yield return new ExitPlayMode();
+        }
+
+        [UnityTest]
+        public IEnumerator DestroyedSessionCannotRecreateAnInputWorld()
+        {
+            bool reload = !UnityEditor.EditorSettings.enterPlayModeOptionsEnabled ||
+                (UnityEditor.EditorSettings.enterPlayModeOptions & UnityEditor.EnterPlayModeOptions.DisableDomainReload) == 0;
+            yield return new EnterPlayMode(reload);
+            Assert.IsTrue(Application.isPlaying);
+            using var world = new Unity.Entities.World("Session retirement lifecycle");
+            var program = ScriptableObject.CreateInstance<InputProgram>();
+            var neighborHost = new GameObject("Live session neighbor");
+            neighborHost.SetActive(false);
+            var neighborOwner = neighborHost.AddComponent<InputSession>();
+            try
+            {
+                program.Limits.Seats = 1024;
+                neighborOwner.Program = program;
+                neighborOwner.Initialize(world);
+                var runtime = world.EntityManager.GetComponentData<InputRuntime>(neighborOwner.Entity);
+                for (ushort i = 0; i < 16; i++) Assert.IsTrue(runtime.State.Join(i, 1));
+                Assert.IsTrue(runtime.State.Join(1023, 2));
+                var manager = world.EntityManager;
+                using var sessions = manager.CreateEntityQuery(ComponentType.ReadOnly<InputClock>());
+                int baseline = sessions.CalculateEntityCount();
+                var neighbor = neighborOwner.Entity;
+                ulong digest = manager.GetComponentData<InputRuntime>(neighbor).State.Digest();
+                var host = new GameObject("Retired session");
+                host.SetActive(false);
+                var retired = host.AddComponent<InputSession>();
+                retired.Program = program;
+                try
+                {
+                    retired.Initialize(world);
+                    host.SetActive(true);
+                    Assert.IsTrue(retired.IsLive);
+                    Assert.AreEqual(baseline + 1, sessions.CalculateEntityCount());
+
+                    var firstEntity = retired.Entity;
+                    InputSimulation.Destroy(manager, firstEntity);
+                    Assert.IsFalse(retired.IsLive);
+                    retired.Initialize(world);
+                    var replacement = retired.Entity;
+                    Assert.AreNotEqual(firstEntity, replacement);
+                    Assert.IsTrue(retired.IsLive);
+                    Assert.AreEqual(baseline + 1, sessions.CalculateEntityCount());
+
+                    Object.DestroyImmediate(retired);
+                    Assert.IsTrue(retired == null);
+                    Assert.IsFalse(ReferenceEquals(retired, null));
+                    Assert.IsFalse(manager.Exists(replacement));
+                    Assert.AreEqual(baseline, sessions.CalculateEntityCount());
+
+                    System.Exception error = null;
+                    try { retired.Initialize(world); }
+                    catch (System.Exception caught) { error = caught; }
+                    int count = sessions.CalculateEntityCount();
+                    var actual = new[] { error?.GetType().Name ?? "No exception", count.ToString() };
+                    Assert.IsTrue(manager.Exists(neighbor));
+                    Assert.AreEqual(digest, manager.GetComponentData<InputRuntime>(neighbor).State.Digest());
+                    CollectionAssert.AreEqual(new[] { "ObjectDisposedException", baseline.ToString() },
+                        actual, "Destroyed component must not create another input entity");
+                }
+                finally
+                {
+                    if (retired != null) Object.DestroyImmediate(retired);
+                    InputSimulation.Destroy(manager, retired.Entity);
+                    Object.DestroyImmediate(host);
+                }
+                Assert.AreEqual(baseline, sessions.CalculateEntityCount());
+                Assert.AreEqual(digest, manager.GetComponentData<InputRuntime>(neighbor).State.Digest());
+            }
+            finally
+            {
+                InputSimulation.Destroy(world.EntityManager, neighborOwner.Entity);
+                Object.DestroyImmediate(neighborHost);
+                Object.DestroyImmediate(program);
+            }
+        }
+    }
+
 }
