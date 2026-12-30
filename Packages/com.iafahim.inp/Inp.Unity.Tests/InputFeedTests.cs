@@ -180,6 +180,107 @@ namespace Inp.UnityHost.Tests
         }
 
         [Test]
+        public void DestroyedSessionCannotRecreateAnInputWorld()
+        {
+            var manager = world.EntityManager;
+            using var sessions = manager.CreateEntityQuery(ComponentType.ReadOnly<InputClock>());
+            int baseline = sessions.CalculateEntityCount();
+            var neighbor = session.Entity;
+            ulong digest = manager.GetComponentData<InputRuntime>(neighbor).State.Digest();
+            var host = new GameObject("Retired session");
+            host.SetActive(false);
+            var retired = host.AddComponent<InputSession>();
+            retired.Program = program;
+            try
+            {
+                retired.Initialize(world);
+                host.SetActive(true);
+                Assert.IsTrue(retired.IsLive);
+                Assert.AreEqual(baseline + 1, sessions.CalculateEntityCount());
+
+                var firstEntity = retired.Entity;
+                InputSimulation.Destroy(manager, firstEntity);
+                Assert.IsFalse(retired.IsLive);
+                retired.Initialize(world);
+                var replacement = retired.Entity;
+                Assert.AreNotEqual(firstEntity, replacement);
+                Assert.IsTrue(retired.IsLive);
+                Assert.AreEqual(baseline + 1, sessions.CalculateEntityCount());
+
+                Object.DestroyImmediate(retired);
+                Assert.IsTrue(retired == null);
+                Assert.IsFalse(ReferenceEquals(retired, null));
+                Assert.IsFalse(manager.Exists(replacement));
+                Assert.AreEqual(baseline, sessions.CalculateEntityCount());
+
+                System.Exception error = null;
+                try { retired.Initialize(world); }
+                catch (System.Exception caught) { error = caught; }
+                int count = sessions.CalculateEntityCount();
+                var actual = new[] { error?.GetType().Name ?? "No exception", count.ToString() };
+                Assert.IsTrue(manager.Exists(neighbor));
+                Assert.AreEqual(digest, manager.GetComponentData<InputRuntime>(neighbor).State.Digest());
+                CollectionAssert.AreEqual(new[] { "ObjectDisposedException", baseline.ToString() },
+                    actual, "Destroyed component must not create another input entity");
+            }
+            finally
+            {
+                if (retired != null) Object.DestroyImmediate(retired);
+                InputSimulation.Destroy(manager, retired.Entity);
+                Object.DestroyImmediate(host);
+            }
+            Assert.AreEqual(baseline, sessions.CalculateEntityCount());
+            Assert.AreEqual(digest, manager.GetComponentData<InputRuntime>(neighbor).State.Digest());
+        }
+
+        [Test]
+        public void DestroyedNeverActiveSessionCannotRecreateAnInputWorld()
+        {
+            var manager = world.EntityManager;
+            using var sessions = manager.CreateEntityQuery(ComponentType.ReadOnly<InputClock>());
+            int baseline = sessions.CalculateEntityCount();
+            var neighbor = session.Entity;
+            ulong digest = manager.GetComponentData<InputRuntime>(neighbor).State.Digest();
+            var template = new GameObject("Inactive session template");
+            template.SetActive(false);
+            var host = Object.Instantiate(template);
+            Object.DestroyImmediate(template);
+            var retired = host.AddComponent<InputSession>();
+            retired.Program = program;
+            try
+            {
+                Assert.IsFalse(host.activeInHierarchy);
+                retired.Initialize(world);
+                Assert.IsTrue(retired.IsLive);
+                Assert.AreEqual(baseline + 1, sessions.CalculateEntityCount());
+                InputSimulation.Destroy(manager, retired.Entity);
+                Assert.IsFalse(retired.IsLive);
+                Assert.AreEqual(baseline, sessions.CalculateEntityCount());
+
+                Object.DestroyImmediate(retired);
+                Assert.IsTrue(retired == null);
+                Assert.IsFalse(ReferenceEquals(retired, null));
+                System.Exception error = null;
+                try { retired.Initialize(world); }
+                catch (System.Exception caught) { error = caught; }
+                int count = sessions.CalculateEntityCount();
+                var actual = new[] { error?.GetType().Name ?? "No exception", count.ToString() };
+                Assert.IsTrue(manager.Exists(neighbor));
+                Assert.AreEqual(digest, manager.GetComponentData<InputRuntime>(neighbor).State.Digest());
+                CollectionAssert.AreEqual(new[] { "ObjectDisposedException", baseline.ToString() },
+                    actual, "Destroyed never-active component must not create another input entity");
+            }
+            finally
+            {
+                if (retired != null) Object.DestroyImmediate(retired);
+                InputSimulation.Destroy(manager, retired.Entity);
+                Object.DestroyImmediate(host);
+            }
+            Assert.AreEqual(baseline, sessions.CalculateEntityCount());
+            Assert.AreEqual(digest, manager.GetComponentData<InputRuntime>(neighbor).State.Digest());
+        }
+
+        [Test]
         public void ClosingAnOldFeedDoesNotReleaseTheSameSeatInAnotherWorld()
         {
             var oldEvents = new List<InputEvent>();

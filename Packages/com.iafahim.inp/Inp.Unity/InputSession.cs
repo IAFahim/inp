@@ -18,6 +18,7 @@ namespace Inp.UnityHost
             Simulation.EntityManager.Exists(Entity) && Simulation.EntityManager.HasComponent<InputClock>(Entity);
 
         readonly Dictionary<ushort, InputFeed> attached = new Dictionary<ushort, InputFeed>();
+        bool destroyed;
 
         public InputFeed OpenLocal(InputBindings profile, ushort seat, uint generation, Action<InputEvent> receiver,
             PlayerInput player = null, InputDevice device = null)
@@ -61,6 +62,7 @@ namespace Inp.UnityHost
 
         public void Initialize(SimulationWorld simulation)
         {
+            if (destroyed || this == null) throw new ObjectDisposedException(nameof(InputSession));
             if (IsLive) throw new InvalidOperationException("This session already has an input world.");
             if (Program == null || simulation == null || !simulation.IsCreated)
                 throw new InvalidOperationException("Assign an input program and initialize an ECS world first.");
@@ -77,6 +79,7 @@ namespace Inp.UnityHost
 
         void OnDestroy()
         {
+            destroyed = true;
             RetireFeeds();
             if (Simulation != null && Simulation.IsCreated)
                 InputSimulation.Destroy(Simulation.EntityManager, Entity);
