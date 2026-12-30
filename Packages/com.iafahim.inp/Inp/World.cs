@@ -21,7 +21,7 @@ namespace Inp
         struct Gate
         {
             public byte Mask, Rearm, Provided, Muted;
-            public int Provider, ProviderSlot;
+            public int Provider, ProviderSlot, ProviderPriority;
             public long ProviderStart;
         }
 

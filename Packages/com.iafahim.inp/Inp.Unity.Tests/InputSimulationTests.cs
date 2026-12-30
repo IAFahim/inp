@@ -197,6 +197,222 @@ namespace Inp.UnityHost.Tests
             Assert.IsFalse(manager.Exists(entity));
         }
 
+        void AssertProviderTick(Entity entity, long nextTick)
+        {
+            var clock = manager.GetComponentData<InputClock>(entity);
+            Assert.AreEqual(Status.Ok, clock.LastStatus);
+            Assert.AreEqual(nextTick, clock.NextTick);
+            Assert.AreEqual(1, clock.RanInBurst);
+        }
+
+        [TestCase(true, false, 0, 1, false)]
+        [TestCase(true, true, 0, 1, false)]
+        [TestCase(true, false, int.MinValue, int.MaxValue, false)]
+        [TestCase(true, true, int.MinValue, int.MaxValue, false)]
+        [TestCase(false, false, 0, 1, false)]
+        [TestCase(false, true, 0, 1, false)]
+        [TestCase(false, false, int.MinValue, int.MaxValue, false)]
+        [TestCase(false, true, int.MinValue, int.MaxValue, false)]
+        [TestCase(true, false, 0, 1, true)]
+        public unsafe void ProviderHandoffResetsHeldIdentityInBurst(
+            bool sameSlot, bool reverse, int firstPriority, int secondPriority, bool blocked)
+        {
+            program.Limits.Seats = 2;
+            program.Routes[1].Seat = 1;
+            Block first = new Block
+            {
+                Kind = BlockKind.Provide, Route = 0, Slot = 0, End = 1,
+                Priority = firstPriority, Value = Sample.Button(0, true)
+            };
+            Block second = first;
+            second.End = 2;
+            second.Slot = sameSlot ? 0 : 1;
+            second.Priority = secondPriority;
+            Block gate = new Block { Kind = BlockKind.Block, Route = 0, Action = 0, Start = 1, End = 2 };
+            program.Blocks = blocked ? new[] { first, second, gate } :
+                reverse ? new[] { second, first } : new[] { first, second };
+            program.Checks = new[]
+            {
+                new InputCheck
+                {
+                    Rule = new Rule { Route = 0, Id = 11, Fire = Fire.EachMatch },
+                    Sequence = new[] { Step.Release(0) }
+                },
+                new InputCheck
+                {
+                    Rule = new Rule { Route = 0, Slot = 1, Id = 12, Fire = Fire.EachMatch },
+                    Sequence = new[] { Step.Press(0) }
+                },
+                new InputCheck
+                {
+                    Rule = new Rule { Route = 0, Slot = 2, Id = 13, Fire = Fire.EachMatch },
+                    Sequence = new[] { Step.Cancel(0) }
+                }
+            };
+            Assert.IsNull(program.Validate());
+            Entity entity = program.Create(manager);
+            try
+            {
+                Assert.IsTrue(InputSimulation.Enqueue(manager, entity, 0, Edge(true)));
+                var adjacency = Edge(true);
+                adjacency.Seat = 1;
+                Assert.IsTrue(InputSimulation.Enqueue(manager, entity, 0, adjacency));
+                Tick();
+                AssertProviderTick(entity, 1);
+                var signals = manager.GetBuffer<InputSignal>(entity);
+                Assert.AreEqual(1, signals.Length);
+                Assert.AreEqual(12u, signals[0].Value.Id);
+                var initial = manager.GetComponentData<InputRuntime>(entity).State;
+                Assert.AreEqual(1, initial.HistoryCount(0));
+                Assert.AreEqual(1, initial.HistoryCount(1));
+                using var image = new NativeArray<byte>((int)initial.SnapshotBytes, Allocator.Temp);
+                Assert.IsTrue(initial.Capture(image.GetUnsafePtr(), image.Length, 99));
+
+                ulong replayDigest = 0;
+                for (int attempt = 0; attempt < 2; attempt++)
+                {
+                    if (attempt != 0)
+                    {
+                        Assert.IsTrue(InputSimulation.Restore(manager, entity, image.GetUnsafePtr(), image.Length, 99));
+                        Assert.AreEqual(1L, manager.GetComponentData<InputClock>(entity).NextTick);
+                        Assert.AreEqual(0, manager.GetBuffer<InputSignal>(entity).Length);
+                        Assert.AreEqual(0, manager.GetBuffer<QueuedInput>(entity).Length);
+                    }
+                    Tick();
+                    AssertProviderTick(entity, 2);
+                    var state = manager.GetComponentData<InputRuntime>(entity).State;
+                    signals = manager.GetBuffer<InputSignal>(entity);
+                    Assert.AreEqual(blocked ? 1 : 2, signals.Length);
+                    Assert.AreEqual(blocked ? 13u : 11u, signals[0].Value.Id);
+                    Assert.AreEqual(blocked ? Phase.Cancel : Phase.Up, signals[0].Value.Value.Phase);
+                    Assert.AreEqual(blocked ? 2 : 3, state.HistoryCount(0));
+                    Assert.IsTrue(state.TryHistory(0, 1, out var ended));
+                    Assert.AreEqual(1L, ended.Tick);
+                    Assert.AreEqual(0u, ended.Order);
+                    Assert.AreEqual(blocked ? Phase.Cancel : Phase.Up, ended.Value.Phase);
+                    Assert.AreEqual(0L, ended.HeldSince);
+                    Assert.IsTrue(state.TryRead(0, 0, out var held));
+                    Assert.AreEqual(blocked ? 0 : 1, held.Held);
+                    if (!blocked)
+                    {
+                        Assert.AreEqual(12u, signals[1].Value.Id);
+                        Assert.AreEqual(Phase.Down, signals[1].Value.Value.Phase);
+                        Assert.IsTrue(state.TryHistory(0, 2, out var started));
+                        Assert.AreEqual(1L, started.Tick);
+                        Assert.AreEqual(1u, started.Order);
+                        Assert.AreEqual(Phase.Down, started.Value.Phase);
+                        Assert.AreEqual(1L, started.HeldSince);
+                        Assert.AreEqual(1L, held.HeldSince);
+                    }
+                    Assert.IsTrue(state.TryRead(1, 0, out var neighbor));
+                    Assert.AreEqual(1, neighbor.Held);
+                    Assert.AreEqual(0L, neighbor.HeldSince);
+                    Assert.AreEqual(1, state.HistoryCount(1));
+                    if (attempt == 0) replayDigest = state.Digest();
+                    else Assert.AreEqual(replayDigest, state.Digest());
+                }
+
+                Assert.IsTrue(InputSimulation.Enqueue(manager, entity, 2, Edge(true)));
+                Tick();
+                AssertProviderTick(entity, 3);
+                signals = manager.GetBuffer<InputSignal>(entity);
+                Assert.AreEqual(blocked ? 0 : 1, signals.Length);
+                if (!blocked) Assert.AreEqual(Phase.Up, signals[0].Value.Value.Phase);
+                Assert.IsTrue(manager.GetComponentData<InputRuntime>(entity).State.TryRead(0, 0, out var neutral));
+                Assert.AreEqual(0, neutral.Held);
+                Assert.IsTrue(InputSimulation.Enqueue(manager, entity, 3, Edge(false)));
+                Assert.IsTrue(InputSimulation.Enqueue(manager, entity, 3, Edge(true)));
+                Tick();
+                AssertProviderTick(entity, 4);
+                signals = manager.GetBuffer<InputSignal>(entity);
+                Assert.AreEqual(1, signals.Length);
+                Assert.AreEqual(12u, signals[0].Value.Id);
+                Assert.AreEqual(Phase.Down, signals[0].Value.Value.Phase);
+            }
+            finally
+            {
+                InputSimulation.Destroy(manager, entity);
+            }
+        }
+
+        [Test]
+        public unsafe void PriorLocalSnapshotVersionIsRejectedBeforeChangingTheEcsHost()
+        {
+            program.Blocks = new[]
+            {
+                new Block { Kind = BlockKind.Provide, Route = 0, Priority = 7, Value = Sample.Button(0, true) }
+            };
+            program.Checks = new[]
+            {
+                new InputCheck
+                {
+                    Rule = new Rule { Route = 0, Id = 11, Fire = Fire.EachMatch },
+                    Sequence = new[] { Step.Press(0) }
+                },
+                new InputCheck
+                {
+                    Rule = new Rule { Route = 0, Slot = 1, Id = 12, Fire = Fire.EachMatch },
+                    Sequence = new[] { Step.Press(1) }
+                }
+            };
+            Entity entity = program.Create(manager);
+            try
+            {
+                Tick();
+                AssertProviderTick(entity, 1);
+                Assert.AreEqual(1, manager.GetBuffer<InputSignal>(entity).Length);
+                var captured = manager.GetComponentData<InputRuntime>(entity).State;
+                ulong capturedDigest = captured.Digest();
+                using var image = new NativeArray<byte>((int)captured.SnapshotBytes, Allocator.Temp);
+                void* data = image.GetUnsafePtr();
+                Assert.IsTrue(captured.Capture(data, image.Length, 99));
+                ulong currentVersion = *(ulong*)data;
+
+                var input = new InputEvent { Generation = 1, Value = Sample.Button(1, true) };
+                Assert.IsTrue(InputSimulation.Enqueue(manager, entity, 1, input));
+                Tick();
+                AssertProviderTick(entity, 2);
+                var live = manager.GetComponentData<InputRuntime>(entity).State;
+                ulong digest = live.Digest();
+                Assert.AreNotEqual(capturedDigest, digest);
+                Assert.AreEqual(1, manager.GetBuffer<InputSignal>(entity).Length);
+                Assert.AreEqual(12u, manager.GetBuffer<InputSignal>(entity)[0].Value.Id);
+                input.Value = Sample.Button(1, false);
+                Assert.IsTrue(InputSimulation.Enqueue(manager, entity, 2, input));
+
+                *(ulong*)data = 0x494E500000000001UL;
+                Assert.IsFalse(live.CanRestore(data, image.Length, 99));
+                Assert.IsFalse(InputSimulation.Restore(manager, entity, data, image.Length, 99));
+                AssertProviderTick(entity, 2);
+                Assert.AreEqual(digest, manager.GetComponentData<InputRuntime>(entity).State.Digest());
+                Assert.AreEqual(1, manager.GetBuffer<InputSignal>(entity).Length);
+                Assert.AreEqual(12u, manager.GetBuffer<InputSignal>(entity)[0].Value.Id);
+                Assert.AreEqual(1, manager.GetBuffer<QueuedInput>(entity).Length);
+                Assert.AreEqual(Phase.Up, manager.GetBuffer<QueuedInput>(entity)[0].Value.Value.Phase);
+                Assert.AreEqual(1, manager.GetBuffer<QueuedInput>(entity)[0].Value.Value.Action);
+
+                *(ulong*)data = currentVersion;
+                Assert.IsTrue(manager.GetComponentData<InputRuntime>(entity).State.CanRestore(data, image.Length, 99));
+                Assert.IsTrue(InputSimulation.Restore(manager, entity, data, image.Length, 99));
+                Assert.AreEqual(1L, manager.GetComponentData<InputClock>(entity).NextTick);
+                Assert.AreEqual(capturedDigest, manager.GetComponentData<InputRuntime>(entity).State.Digest());
+                Assert.AreEqual(0, manager.GetBuffer<InputSignal>(entity).Length);
+                Assert.AreEqual(0, manager.GetBuffer<QueuedInput>(entity).Length);
+                Tick();
+                AssertProviderTick(entity, 2);
+                Assert.AreEqual(0, manager.GetBuffer<InputSignal>(entity).Length);
+                var replay = manager.GetComponentData<InputRuntime>(entity).State;
+                Assert.IsTrue(replay.TryRead(0, 0, out var held));
+                Assert.AreEqual(1, held.Held);
+                Assert.AreEqual(0L, held.HeldSince);
+                Assert.AreEqual(1, replay.HistoryCount(0));
+            }
+            finally
+            {
+                InputSimulation.Destroy(manager, entity);
+            }
+        }
+
         [Test]
         public void AWindowActivatesOnlyItsRouteAndAllowsBufferedPresses()
         {
