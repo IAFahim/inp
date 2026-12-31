@@ -31,7 +31,14 @@ namespace Inp
             int y = ClampAxis(value.Y);
             int length = (int)Sqrt(Squared(x, y));
             if (length <= deadZone) return default;
-            if (length >= saturation) return Normalize(x, y);
+            if (length >= saturation)
+            {
+                if ((x == 1 || x == -1) && Abs(y) > One / 2)
+                    return new Stick(x, y < 0 ? -One + 1 : One - 1);
+                if ((y == 1 || y == -1) && Abs(x) > One / 2)
+                    return new Stick(x < 0 ? -One + 1 : One - 1, y);
+                return Normalize(x, y);
+            }
             int magnitude = (length - deadZone) * One / (saturation - deadZone);
             if (quadratic) magnitude = magnitude * magnitude / One;
             return new Stick(x * magnitude / length, y * magnitude / length);
