@@ -39,7 +39,6 @@ public unsafe class GroupBoundaryTests
             yield return new($"activation-gap-{fire}-{reverse}", true, true, -1, false, false, 5, reverse, fire, 0, 32, false, true);
             yield return new($"large-tick-large-history-{fire}-{reverse}", true, true, -1, false, false, 3, reverse, fire, long.MaxValue - 8, int.MaxValue, false, true);
         }
-        // Continuous old grouped rule must not use the release discarded by the winning old alternative.
         foreach (bool reverse in new[] { false, true })
             yield return new($"continuous-old-{reverse}", true, true, -1, false, false, 3, reverse, Fire.OnRise, 0, 32, true, false);
     }
