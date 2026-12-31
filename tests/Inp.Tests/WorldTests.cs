@@ -628,8 +628,10 @@ public unsafe class WorldTests
         Assert.Equal(a.World.Digest(), b.World.Digest());
     }
 
-    [Fact]
-    public void LocalSnapshotRejectsPriorVersionWithoutChangingActiveProviderOrSignals()
+    [Theory]
+    [InlineData(0x494E500000000001UL)]
+    [InlineData(0x494E500000000002UL)]
+    public void LocalSnapshotRejectsPriorVersionWithoutChangingActiveProviderOrSignals(ulong priorVersion)
     {
         using Arena sim = new(actions: 2, slots: 2);
         Block provider = new()
@@ -655,7 +657,7 @@ public unsafe class WorldTests
         int signalCount = sim.World.SignalCount;
         Assert.NotEqual(capturedDigest, digest);
 
-        *(ulong*)image = 0x494E500000000001UL;
+        *(ulong*)image = priorVersion;
         Assert.False(sim.World.CanRestore(image, bytes, 46));
         Assert.False(sim.World.Restore(image, bytes, 46));
         Assert.Equal(tick, sim.World.Tick);

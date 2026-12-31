@@ -48,7 +48,7 @@ Each tick runs in this order.
 | `WhileTrue` | Fire while the condition remains true, including a buffered unconsumed event still in view. |
 | `OnRise` | Fire on a false-to-true change. Consecutive matching ticks remain true. |
 | `RepeatTicks` | Enforce a minimum interval after emission. |
-| `Group` | A positive group gives the first winner exclusive use on this route and tick. Lower-ranked alternatives discard pending prefixes through that tick. |
+| `Group` | A positive group gives the first winner exclusive use on this route and tick. Lower-ranked alternatives discard pending prefixes through that tick for their continuous activation; an unrelated rule reusing a slot is not part of that group loss. An explicit Reset remains a slot-level cutoff. |
 | `DeferTicks` | Wait for a matched terminal to age, or a level to persist. Keep the full prefix in lookback until its deadline. |
 
 For A B C D versus A B C D F, put both checks in one group. Give the longer check higher precedence and consume its events. Limit F to two ticks after D. Defer the shorter check by two ticks and allow enough lookback to retain A through the deadline. A completion on the deadline wins. The [world tests](../tests/Inp.Tests/WorldTests.cs) exercise both outcomes.
@@ -63,4 +63,4 @@ The world copies one bank per tick. Each route visits all configured actions and
 
 Use `Capture` and `Restore` or `Checkpoints` for trusted local snapshots on the same native layout, with a schema ID identifying immutable game data. Treat `Digest` as a regression fingerprint. It gives no security or cross-ABI guarantee. Use [the packet and recording formats](network.md) for interchange. Save the game world, Timeline, external program states, routing schedule and any assist decisions at the same tick boundary.
 
-Local snapshot image version 2 stores the active provider's priority. Version 1 local snapshots and checkpoint-ring images are incompatible and are rejected by `CanRestore` and `Restore`. Create new checkpoints from a coherent initial state under the current runtime. The network packet and recording formats are unchanged.
+Local snapshot image version 3 distinguishes group-loss prefix cutoffs from explicit slot resets and retains the active provider's priority. Earlier local snapshots and checkpoint-ring images are incompatible and are rejected by `CanRestore` and `Restore`. Create new checkpoints from a coherent initial state under the current runtime. The network packet and recording formats are unchanged.
