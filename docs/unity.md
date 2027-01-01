@@ -1,6 +1,6 @@
 ﻿# inp in Unity
 
-Install the local package by selecting `Packages/com.iafahim.inp/package.json` with Package Manager’s **Install package from disk**. Use Unity 7 with the Input System enabled in Player Settings. The package declares Entities, Collections, Burst and Input System dependencies. The simulation assembly `Inp` also builds in plain .NET. The adapter assembly is `Inp.Unity`, with types in `Inp.UnityHost`.
+In Package Manager, choose **+ > Install package from git URL** and paste `https://github.com/IAFahim/inp.git?path=/Packages/com.iafahim.inp`. For a local clone, choose **Install package from disk** and select `Packages/com.iafahim.inp/package.json`. Use Unity 7 with the Input System enabled in Player Settings. The package declares Entities, Collections, Burst and Input System dependencies. The simulation assembly `Inp` also builds in plain .NET. The adapter assembly is `Inp.Unity`, with types in `Inp.UnityHost`.
 
 ## Start with working controls
 

@@ -8,7 +8,13 @@ A fixed-tick input library for .NET games and Unity Entities. One input source c
 
 In [Studio](https://github.com/IAFahim/studio), choose **Studio → Build Input Lab**, then press **Play**. Press **J** followed by **K**. Watch the history turn gray as the combo claims both presses. Press **C** twice and **P** once to send the move to 100 units.
 
-For a different Unity project, install [the base package](Packages/com.iafahim.inp/package.json) from disk. Choose **GameObject → inp → Input session** to create an editable action map, bindings, checks, a session and a local seat. Read the generated signals in your own host. See the [Unity walkthrough](docs/unity.md) for the details.
+For a different Unity 7 project, open **Window > Package Manager**, choose **+ > Install package from git URL** and paste:
+
+```text
+https://github.com/IAFahim/inp.git?path=/Packages/com.iafahim.inp
+```
+
+To work on a local clone, choose **Install package from disk** and select [its package.json](Packages/com.iafahim.inp/package.json) instead. Then choose **GameObject → inp → Input session** to create an editable action map, bindings, checks, a session and a local seat. Read the generated signals in your own host. See the [Unity walkthrough](docs/unity.md) for the details.
 
 ## Export an input program
 
