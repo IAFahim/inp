@@ -1,0 +1,299 @@
+name: INP 26 current TL generated group comparison
+
+on:
+  push:
+    branches: ['ci/26-tl-fb42-generated-window-group']
+    paths:
+      - '.github/workflows/inp26-tl-fb42-group-diagnostic.yml'
+      - 'eng/diagnostics/inp26-tl-fb42/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: inp26-tl-fb42-generated-group-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      LC_ALL: 'C.UTF-8'
+      DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+      DOTNET_CLI_WORKLOAD_UPDATE_NOTIFY_DISABLE: '1'
+      DOTNET_CLI_DO_NOT_USE_MSBUILD_SERVER: '1'
+      MSBUILDDISABLENODEREUSE: '1'
+      BuildInParallel: 'false'
+      RestoreBuildInParallel: 'false'
+    steps:
+      - name: Read exact first-push helper
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          path: helper
+          persist-credentials: false
+          fetch-depth: 2
+          submodules: false
+      - name: Require new exact branch, parent and diagnostic literals
+        id: admit
+        shell: bash
+        working-directory: helper
+        run: |
+          set -euo pipefail
+          test "$GITHUB_EVENT_NAME" = push
+          test "$GITHUB_RUN_ATTEMPT" = 1
+          test "$GITHUB_REPOSITORY" = IAFahim/inp
+          test "$GITHUB_REF" = refs/heads/ci/26-tl-fb42-generated-window-group
+          python3 -I -B - <<'PY'
+          import json, os
+          e=json.load(open(os.environ["GITHUB_EVENT_PATH"]))
+          assert e["created"] is True and e["deleted"] is False and e["forced"] is False
+          assert e["before"]=="0"*40 and e["after"]==os.environ["GITHUB_SHA"]
+          assert e["ref"]==os.environ["GITHUB_REF"]
+          PY
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git show -s --format=%P HEAD)" = d5c489f080b7f17c5cfe6a2a6afd038ef38ac3de
+          test "$(git rev-parse 'HEAD^1^{tree}')" = a287936e23bfcaa238865477f91b95f67056648a
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+          test "$(git diff --name-status HEAD^ HEAD | LC_ALL=C sort)" = "$(printf 'A\t%s\n' \
+            '.github/workflows/inp26-tl-fb42-group-diagnostic.yml' \
+            'eng/diagnostics/inp26-tl-fb42/Program.cs' \
+            'eng/diagnostics/inp26-tl-fb42/Probe.csproj' \
+            'eng/diagnostics/inp26-tl-fb42/judge.py' | LC_ALL=C sort)"
+          git diff --check HEAD^ HEAD
+          p=eng/diagnostics/inp26-tl-fb42
+          test "$(git hash-object "$p/Program.cs")" = 3d2c5e7cb3e9f66a7c7361aa030763ba7a1e11d0
+          test "$(git hash-object "$p/Probe.csproj")" = 318efa9ffb105467d21d58bf9af2ca0191bf69ce
+          test "$(git hash-object "$p/judge.py")" = f9cf4a17341c20c3401bb7c7b02f218287315b27
+          printf '%s  %s\n' \
+            c2c0a9277c131a40e7f7418837b5b82382e4fa28cdb7392f219a2bfd1a616c6a "$p/Program.cs" \
+            c085aa020110b84a5a8f66d556bbbf9460c492e0a8dfac9619463e6596d501a9 "$p/Probe.csproj" \
+            c43e21b760a6aa4896a1b405f9fe20803f571c39f2bd79305769f46538958db3 "$p/judge.py" | sha256sum -c -
+          python3 -I -B "$p/judge.py" --self-test
+          test ! -e "$RUNNER_TEMP/inp26-tl-fb42-receipts"
+          test ! -L "$RUNNER_TEMP/inp26-tl-fb42-receipts"
+          mkdir -m700 "$RUNNER_TEMP/inp26-tl-fb42-receipts"
+          printf '{"helperCommit":"%s","helperTree":"%s","parent":"%s","runId":"%s","attempt":1}\n' \
+            "$GITHUB_SHA" "$(git rev-parse 'HEAD^{tree}')" "$(git show -s --format=%P HEAD)" "$GITHUB_RUN_ID" \
+            >"$RUNNER_TEMP/inp26-tl-fb42-receipts/helper.json"
+          printf 'owned=true\n' >>"$GITHUB_OUTPUT"
+
+      - name: Checkout exact accepted INP source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: d5c489f080b7f17c5cfe6a2a6afd038ef38ac3de
+          path: work/stock/inp
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+      - name: Checkout exact proposed INP source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 0d6f3349a86020a3dce171a5c9cbf8ec01495837
+          path: work/fixed/inp
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+      - name: Checkout exact current Studio TL source for stock
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: IAFahim/tl
+          ref: fb42b4e9394d131dad67713746e15cb743c6725f
+          path: work/stock/tl
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+      - name: Checkout exact same current TL source for candidate
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          repository: IAFahim/tl
+          ref: fb42b4e9394d131dad67713746e15cb743c6725f
+          path: work/fixed/tl
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+      - name: Setup exact ordinary .NET SDK
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        with:
+          dotnet-version: '10.0.405'
+      - name: Verify exact source, build and execute the two isolated arms serially
+        shell: bash
+        timeout-minutes: 16
+        run: |
+          set -euo pipefail
+          work="$(realpath "$GITHUB_WORKSPACE/work")"
+          helper="$(realpath "$GITHUB_WORKSPACE/helper/eng/diagnostics/inp26-tl-fb42")"
+          receipt="$RUNNER_TEMP/inp26-tl-fb42-receipts"
+          test -d "$receipt"
+          export DOTNET_NOLOGO=1
+          guard() {
+            awk '/^MemAvailable:/ { ok=($2>=5450000) } END { exit !ok }' /proc/meminfo
+            df -Pk "$work" | awk 'NR==2 {ok=($4>=8388608)} END {exit !ok}'
+            df -Pk "$RUNNER_TEMP" | awk 'NR==2 {ok=($4>=1048576)} END {exit !ok}'
+          }
+          source_check() {
+            local arm="$1" inp="$work/$1/inp" tl="$work/$1/tl" commit tree resolver
+            if test "$arm" = stock; then
+              commit=d5c489f080b7f17c5cfe6a2a6afd038ef38ac3de
+              tree=a287936e23bfcaa238865477f91b95f67056648a
+              resolver=3d7415cca4754ddb7326ecca5f3b684a415a3418
+            else
+              test "$arm" = fixed
+              commit=0d6f3349a86020a3dce171a5c9cbf8ec01495837
+              tree=46bc5981a7428228f87332c193becd4a2d1d99eb
+              resolver=ca96ae944effb79d92e738ba6fca7057ba549a24
+            fi
+            for path in "$inp" "$tl"; do
+              test -d "$path"
+              test ! -L "$path"
+              test "$(realpath "$path")" = "$path"
+              test -z "$(git -C "$path" status --porcelain=v1 --untracked-files=all)"
+              git -C "$path" diff --quiet
+              git -C "$path" diff --cached --quiet
+            done
+            test "$(git -C "$inp" rev-parse HEAD)" = "$commit"
+            test "$(git -C "$inp" rev-parse 'HEAD^{tree}')" = "$tree"
+            test "$(git hash-object "$inp/Packages/com.iafahim.inp/Inp/Rules.cs")" = "$resolver"
+            test "$(git hash-object "$inp/Packages/com.iafahim.inp.tl/Inp.Timeline/InputWindowTrack.cs")" = 34886e513c366e3e3a4a148e74009b68296f1b36
+            test "$(git -C "$tl" rev-parse HEAD)" = fb42b4e9394d131dad67713746e15cb743c6725f
+            test "$(git -C "$tl" rev-parse 'HEAD^{tree}')" = 4f51581e40a2e1433ed3ad2a577550fa7d6207b9
+            test "$(git hash-object "$tl/NuGet.Config")" = 4d736c19ec5ff475609182bf1152633c566d1458
+            test "$(git hash-object "$tl/unity/com.tl.unity/Tl.Unity/Api/TlMenuEntriesAttribute.cs")" = 0ae8847c1da9aca2aa8e1a87b713c614a6e03476
+          }
+          for arm in stock fixed; do
+            source_check "$arm"
+            d="$work/$arm"
+            for project in "$d/inp/src/Inp" "$d/tl/src/Tl.Core" "$d/tl/tools/Tl.Gen.Tlb" "$d/tl/src/Tl.Gen.CSharp"; do
+              for output in bin obj bin~ obj~; do
+                test ! -e "$project/$output"
+                test ! -L "$project/$output"
+              done
+            done
+            for fresh in "$d/Probe" "$d/packages" "$d/evidence" "$d/home" "$d/http-cache"; do
+              test ! -e "$fresh"
+              test ! -L "$fresh"
+            done
+          done
+          guard
+          for arm in stock fixed; do
+            echo "Starting isolated $arm arm"
+            guard
+            d="$work/$arm"
+            inp="$d/inp"
+            tl="$d/tl"
+            probe="$d/Probe"
+            ev="$d/evidence"
+            mkdir -m700 "$probe" "$ev" "$d/packages" "$d/home" "$d/http-cache"
+            cp "$helper/Program.cs" "$helper/Probe.csproj" "$probe/"
+            cmp "$helper/Program.cs" "$probe/Program.cs"
+            cmp "$helper/Probe.csproj" "$probe/Probe.csproj"
+            printf '%s\n' '{"sdk":{"version":"10.0.405","rollForward":"disable","allowPrerelease":false}}' >"$probe/global.json"
+            export NUGET_PACKAGES="$d/packages" DOTNET_CLI_HOME="$d/home" NUGET_HTTP_CACHE_PATH="$d/http-cache"
+            cd "$probe"
+            test "$(dotnet --version)" = 10.0.405
+            dotnet --info >"$ev/sdk.txt"
+            props=(-p:InpRoot="$inp" -p:TlRoot="$tl")
+            guard
+            rc=0
+            dotnet restore Probe.csproj --configfile "$tl/NuGet.Config" --disable-build-servers --disable-parallel -m:1 -nr:false "${props[@]}" >"$ev/restore.log" 2>&1 || rc=$?
+            printf '%s\n' "$rc" >"$ev/restore.exit"
+            test "$rc" = 0
+            guard
+            rc=0
+            dotnet build Probe.csproj -c Release --no-restore --disable-build-servers -warnaserror -m:1 -nr:false -p:UseSharedCompilation=false -v:normal "${props[@]}" >"$ev/build.log" 2>&1 || rc=$?
+            printf '%s\n' "$rc" >"$ev/build.exit"
+            test "$rc" = 0
+            guard
+            source_check "$arm"
+            cmp "$helper/Program.cs" "$probe/Program.cs"
+            cmp "$helper/Probe.csproj" "$probe/Probe.csproj"
+            python3 -I -B "$helper/judge.py" --root "$work" --pre-arm "$arm" >"$ev/pre-custody.json"
+            guard
+            dll="$probe/bin/Release/net10.0/Inp.Tl.GroupProbe.dll"
+            test -f "$dll"
+            rc=0
+            DOTNET_HOST_TRACE=1 DOTNET_HOST_TRACEFILE="$ev/hosttrace.log" dotnet "$dll" >"$ev/run.stdout" 2>"$ev/run.stderr" || rc=$?
+            printf '%s\n' "$rc" >"$ev/run.exit"
+            guard
+            source_check "$arm"
+            cmp "$helper/Program.cs" "$probe/Program.cs"
+            cmp "$helper/Probe.csproj" "$probe/Probe.csproj"
+            python3 -I -B "$helper/judge.py" --root "$work" --check-arm "$arm" >"$receipt/$arm-arm.json"
+            cat "$receipt/$arm-arm.json"
+          done
+          guard
+          source_check stock
+          source_check fixed
+          test "$(git -C "$GITHUB_WORKSPACE/helper" rev-parse HEAD)" = "$GITHUB_SHA"
+          test -z "$(git -C "$GITHUB_WORKSPACE/helper" status --porcelain=v1 --untracked-files=all)"
+          test "$(git hash-object "$helper/Program.cs")" = 3d2c5e7cb3e9f66a7c7361aa030763ba7a1e11d0
+          test "$(git hash-object "$helper/Probe.csproj")" = 318efa9ffb105467d21d58bf9af2ca0191bf69ce
+          test "$(git hash-object "$helper/judge.py")" = f9cf4a17341c20c3401bb7c7b02f218287315b27
+          python3 -I -B "$helper/judge.py" --root "$work" >"$receipt/comparison.json"
+          cat "$receipt/comparison.json"
+      - name: Seal sanitized custody and actual exit files even on hold
+        id: seal
+        if: always()
+        env:
+          INP26_JOB_STATUS: ${{ job.status }}
+          INP26_ADMITTED: ${{ steps.admit.outputs.owned }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -I -B - <<'PY'
+          import hashlib,json,os,pathlib,re
+          receipt=pathlib.Path(os.environ["RUNNER_TEMP"])/"inp26-tl-fb42-receipts"
+          allowed={"helper.json","stock-arm.json","fixed-arm.json","comparison.json"}
+          def hold():
+              print('{"status":"HOLD","reason":"no verified owned receipt; upload skipped"}')
+              raise SystemExit(1)
+          if os.environ.get("INP26_ADMITTED")!="true": hold()
+          if not receipt.is_dir() or receipt.is_symlink() or receipt.resolve()!=receipt: hold()
+          marker=receipt/"helper.json"
+          if not marker.is_file() or marker.is_symlink() or marker.stat().st_size>1024: hold()
+          try: m=json.loads(marker.read_text())
+          except (ValueError,OSError): hold()
+          if not isinstance(m,dict) or set(m)!={"helperCommit","helperTree","parent","runId","attempt"}: hold()
+          if m["helperCommit"]!=os.environ["GITHUB_SHA"] or m["runId"]!=os.environ["GITHUB_RUN_ID"] or m["attempt"]!=1 or os.environ["GITHUB_RUN_ATTEMPT"]!="1": hold()
+          if m["parent"]!="d5c489f080b7f17c5cfe6a2a6afd038ef38ac3de" or not isinstance(m["helperTree"],str) or not re.fullmatch(r"[0-9a-f]{40}",m["helperTree"]): hold()
+          if any(q.name not in allowed or q.is_symlink() or not q.is_file() for q in receipt.iterdir()): hold()
+          work=pathlib.Path(os.environ["GITHUB_WORKSPACE"])/"work"
+          info={}
+          for arm in ("stock","fixed"):
+              ev=work/arm/"evidence"
+              entry={}
+              if ev.exists() or ev.is_symlink():
+                  if not ev.is_dir() or ev.is_symlink() or ev.resolve()!=ev: hold()
+              for leaf in ("sdk.txt","restore.log","restore.exit","build.log","build.exit","pre-custody.json","run.stdout","run.stderr","run.exit","hosttrace.log"):
+                  q=ev/leaf
+                  if not q.is_file() or q.is_symlink(): continue
+                  h=hashlib.sha256()
+                  with q.open("rb") as raw:
+                      for block in iter(lambda:raw.read(131072),b""): h.update(block)
+                  entry[leaf]={"sha256":h.hexdigest(),"bytes":q.stat().st_size}
+                  if leaf.endswith(".exit") and q.stat().st_size<=16:
+                      val=q.read_bytes()
+                      if re.fullmatch(br"[0-9]{1,3}\n",val): entry[leaf]["actualExit"]=int(val)
+              info[arm]=entry
+          match=False
+          if (receipt/"comparison.json").is_file():
+              try: match=os.environ.get("INP26_JOB_STATUS")=="success" and json.loads((receipt/"comparison.json").read_text()).get("status")=="CURRENT_TL_GENERATED_GROUP_COMPARE_MATCHED"
+              except (OSError,ValueError): pass
+          result={"status":"COMPARISON_MATCHED" if match else "HOLD",
+                  "stockCommit":"d5c489f080b7f17c5cfe6a2a6afd038ef38ac3de",
+                  "fixedCommit":"0d6f3349a86020a3dce171a5c9cbf8ec01495837",
+                  "tlCommit":"fb42b4e9394d131dad67713746e15cb743c6725f",
+                  "rawCustody":info,"rawHostPathsNotPublished":True}
+          path=receipt/"custody.json"
+          with path.open("x") as f: json.dump(result,f,sort_keys=True);f.write("\n")
+          print(json.dumps(result,sort_keys=True))
+          with open(os.environ["GITHUB_OUTPUT"],"a") as f: f.write("owned=true\n")
+          PY
+      - name: Retain sanitized diagnostic receipts only
+        if: ${{ always() && steps.seal.outputs.owned == 'true' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: inp26-tl-fb42-generated-group-receipts
+          path: ${{ runner.temp }}/inp26-tl-fb42-receipts/*.json
+          if-no-files-found: error
+          retention-days: 3

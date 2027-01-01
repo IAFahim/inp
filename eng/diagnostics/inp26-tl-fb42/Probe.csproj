@@ -1,0 +1,28 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>Inp.Tl.GroupProbe</AssemblyName>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+    <EmitCompilerGeneratedFiles>true</EmitCompilerGeneratedFiles>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Program.cs" />
+    <Compile Include="$(InpRoot)/Packages/com.iafahim.inp.tl/Inp.Timeline/InputWindowTrack.cs" Link="InputWindowTrack.cs" />
+    <Compile Include="$(TlRoot)/unity/com.tl.unity/Tl.Unity/Api/TlMenuEntriesAttribute.cs" Link="TlMenuEntriesAttribute.cs" />
+    <ProjectReference Include="$(InpRoot)/src/Inp/Inp.csproj" />
+    <ProjectReference Include="$(TlRoot)/src/Tl.Core/Tl.Core.csproj" />
+    <ProjectReference Include="$(TlRoot)/tools/Tl.Gen.Tlb/Tl.Gen.Tlb.csproj" />
+    <ProjectReference Include="$(TlRoot)/src/Tl.Gen.CSharp/Tl.Gen.CSharp.csproj"
+        ReferenceOutputAssembly="false" OutputItemType="Analyzer" PrivateAssets="all"
+        AdditionalProperties="TargetFramework=netstandard2.0"
+        GlobalPropertiesToRemove="RuntimeIdentifier;SelfContained;PublishAot;PublishTrimmed" />
+  </ItemGroup>
+  <Target Name="RequireExactInputRoots" BeforeTargets="PrepareForBuild">
+    <Error Condition="'$(InpRoot)' == '' Or '$(TlRoot)' == '' Or !Exists('$(InpRoot)/Packages/com.iafahim.inp.tl/Inp.Timeline/InputWindowTrack.cs') Or !Exists('$(TlRoot)/unity/com.tl.unity/Tl.Unity/Api/TlMenuEntriesAttribute.cs')" Text="Explicit pinned clean InpRoot and TlRoot required." />
+  </Target>
+</Project>
