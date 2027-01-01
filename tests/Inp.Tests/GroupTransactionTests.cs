@@ -224,4 +224,120 @@ public unsafe class GroupTransactionTests
         Assert.Equal(clean, retried);
         Assert.Equal(expectedFresh, retried.Fresh);
     }
+
+    [Fact]
+    public void FailedSharedFrameAfterMixedGroupLossCanRetryTheReusedSlot()
+    {
+        Config cfg = new()
+        {
+            Seats = 2, Routes = 4, Actions = 3, Rules = 5,
+            History = 16, HistoryTicks = 8, Signals = 2
+        };
+        void* storage = NativeMemory.AllocZeroed((nuint)World.Bytes(cfg));
+        try
+        {
+            Need(World.TryCreate(storage, World.Bytes(cfg), cfg, 0, out World w), "create");
+            Need(w.Join(0, 1) && w.Join(1, 1) &&
+                w.Bind(1, 0, 1, 101, 9) && w.Bind(3, 0, 1, 103, 9), "join/bind");
+
+            Rule Check(uint id, int slot, int priority, int action, int group = 0) => new()
+            {
+                Route = -1, Id = id, Slot = slot, Priority = priority, FirstStep = action,
+                StepCount = 1, Group = group, Fire = Fire.EachMatch
+            };
+
+            Status Advance(Rule[] rules, InputEvent[] inputs, Window[] windows)
+            {
+                Step* steps = stackalloc Step[3] { Step.Pulse(0), Step.Pulse(1), Step.Pulse(2) };
+                fixed (Rule* r = rules)
+                fixed (InputEvent* e = inputs)
+                fixed (Window* active = windows)
+                    return w.Advance(new Frame { Rules = r, RuleCount = rules.Length, Steps = steps,
+                        StepCount = 3, Inputs = e, InputCount = inputs.Length, Windows = active,
+                        WindowCount = windows.Length });
+            }
+
+            byte[] Image()
+            {
+                byte[] image = new byte[checked((int)w.SnapshotBytes)];
+                fixed (byte* p = image) Need(w.Capture(p, image.Length, Schema), "capture");
+                return image;
+            }
+
+            void Emitted(params (int Route, uint Id, uint Activation, int Slot, ushort Action)[] expected)
+            {
+                Assert.Equal(expected.Length, w.SignalCount);
+                for (int i = 0; i < expected.Length; i++)
+                {
+                    Signal s = w.Signals[i];
+                    Assert.Equal(expected[i], (s.Route, s.Id, s.Activation, s.Slot, s.Value.Action));
+                    Assert.Equal(w.Tick - 1, s.Tick);
+                    Assert.Equal((uint)i, s.Order);
+                    Assert.Equal(0, (int)s.Seat);
+                    Assert.Equal(1u, s.Generation);
+                    Assert.Equal((uint)(100 + s.Route), s.Target);
+                    Assert.Equal(9u, s.TargetGeneration);
+                    Assert.Equal(Pulse(expected[i].Action), s.Value);
+                    Assert.Equal(Outcome.Action, s.Outcome);
+                    Assert.Equal(0, s.Argument);
+                }
+            }
+
+            Assert.Equal(Status.Ok, Advance([], [Input(Pulse(0))], []));
+            Emitted();
+            Rule old = Check(202, 1, 0, 0, 7);
+            old.Lookback = 2;
+            Rule winner = Check(101, 0, -1, 1, 7);
+            winner.Window = 17;
+            Rule[] mixed = [old, Check(20, 2, 2, 2), winner, Check(30, 3, 1, 2)];
+            Window[] windows = [new Window { Route = 3, Id = 17, Start = 1, Activation = 91 }];
+            Assert.Equal(Status.Ok, Advance(mixed, [Input(Pulse(1))], windows));
+            Emitted((1, 202u, 0u, 1, 0), (3, 101u, 91u, 0, 1));
+            Assert.Equal(2L, w.Tick);
+            ulong before = w.Digest();
+            byte[] saved = Image();
+
+            Rule fresh = Check(303, 1, 0, 0, 9);
+            fresh.Activation = 92;
+            fresh.Lookback = 4;
+            Rule[] retry = [fresh];
+            Assert.Equal(Status.SignalsFull, Advance([fresh, Check(404, 2, 1, 2)], [Input(Pulse(2))], []));
+            Assert.Equal(2L, w.Tick);
+            Assert.Equal(0, w.SignalCount);
+            Assert.Equal(before, w.Digest());
+            Assert.Equal(saved, Image());
+
+            byte[] first = [];
+            for (int pass = 0; pass < 2; pass++)
+            {
+                if (pass != 0)
+                {
+                    fixed (byte* p = saved) Need(w.Restore(p, saved.Length, Schema), "restore");
+                    Assert.Equal(2L, w.Tick);
+                    Assert.Equal(before, w.Digest());
+                    Assert.Equal(0, w.SignalCount);
+                }
+                Assert.Equal(Status.Ok, Advance(retry, [], []));
+                Assert.Equal(3L, w.Tick);
+                Emitted((1, 303u, 92u, 1, 0), (3, 303u, 92u, 1, 0));
+                for (int route = 1; route <= 3; route += 2)
+                {
+                    Assert.Equal(2, w.HistoryCount(route));
+                    for (int i = 0; i < 2; i++)
+                    {
+                        Assert.True(w.TryHistory(route, i, out HistoryEvent pulse));
+                        Assert.Equal((long)i, pulse.Tick);
+                        Assert.Equal(Pulse((ushort)i), pulse.Value);
+                        Assert.Equal(0, (int)pulse.Consumed);
+                    }
+                }
+                if (pass == 0) first = Image();
+                else Assert.Equal(first, Image());
+            }
+            Assert.Equal(Status.Ok, Advance(retry, [], []));
+            Assert.Equal(4L, w.Tick);
+            Emitted();
+        }
+        finally { NativeMemory.Free(storage); }
+    }
 }
