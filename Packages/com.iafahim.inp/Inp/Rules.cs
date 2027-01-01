@@ -2,15 +2,15 @@ namespace Inp
 {
     public unsafe partial struct World
     {
-        bool Evaluate(int route, Frame frame, ref int written)
+        bool Evaluate(int route, int orderRoute, Frame frame, ref int written)
         {
             int* matches = stackalloc int[Matcher.MaxSteps];
-            int* order = ruleOrder + route * config.Rules;
+            int* order = ruleOrder + orderRoute * config.Rules;
             Memory* memories = next.Rules + route * config.Rules;
             HistoryEvent* history = next.Events + route * config.History;
             ActionState* states = next.States + route * config.Actions;
             RouteState binding = next.Routes[route];
-            for (int i = 0; i < ruleCounts[route]; i++)
+            for (int i = 0; i < ruleCounts[orderRoute]; i++)
             {
                 Rule rule = frame.Rules[order[i]];
                 if (rule.Window != 0)

@@ -9,7 +9,7 @@ namespace Inp
             emitted = 0;
             if (!IsCreated) return Status.InvalidFrame;
             if (tick == long.MaxValue) return Status.TimeExhausted;
-            Status result = Prepare(frame);
+            Status result = Prepare(frame, out int sharedOrder);
             if (result != Status.Ok) return result;
 
             Copy(live.Base, next.Base, bankSize);
@@ -42,7 +42,7 @@ namespace Inp
             for (int r = 0; r < config.Routes; r++)
             {
                 if (next.Routes[r].Generation == 0) continue;
-                if (!Evaluate(r, frame, ref written)) return Status.SignalsFull;
+                if (!Evaluate(r, sharedOrder < 0 ? r : sharedOrder, frame, ref written)) return Status.SignalsFull;
             }
 
             Bank old = live;
@@ -82,8 +82,9 @@ namespace Inp
             return start <= offset && (end == 0 || offset < end);
         }
 
-        Status Prepare(Frame frame)
+        Status Prepare(Frame frame, out int sharedOrder)
         {
+            sharedOrder = -1;
             if (frame.WindowCount < 0 || (frame.WindowCount > 0 && frame.Windows == null) ||
                 frame.InputCount < 0 || frame.RuleCount < 0 || frame.StepCount < 0 || frame.BlockCount < 0 ||
                 (frame.InputCount > 0 && frame.Inputs == null) || (frame.RuleCount > 0 && frame.Rules == null) ||
@@ -110,10 +111,12 @@ namespace Inp
             {
                 ruleCounts[r] = 0;
                 if (live.Routes[r].Generation == 0) continue;
+                sharedOrder = r;
                 int seat = live.Routes[r].Seat;
                 nextRoute[r] = firstRoute[seat];
                 firstRoute[seat] = r;
             }
+            if (config.Routes == 1) sharedOrder = -1;
             for (int i = 0; i < frame.RuleCount; i++)
             {
                 Rule rule = frame.Rules[i];
@@ -126,6 +129,19 @@ namespace Inp
                     !Matcher.Valid(frame.Steps + rule.FirstStep, rule.StepCount, config.Actions)) return Status.InvalidRule;
                 int from = rule.Route < 0 ? 0 : rule.Route;
                 int end = rule.Route < 0 ? config.Routes : from + 1;
+                if (sharedOrder >= 0)
+                {
+                    if (rule.Route == -1 && rule.Window == 0)
+                    {
+                        from = sharedOrder;
+                        end = from + 1;
+                    }
+                    else
+                    {
+                        ExpandRuleOrder(sharedOrder);
+                        sharedOrder = -1;
+                    }
+                }
                 for (int r = from; r < end; r++)
                 {
                     if (live.Routes[r].Generation == 0) continue;
@@ -158,6 +174,20 @@ namespace Inp
                     return Status.InvalidBlock;
             }
             return Status.Ok;
+        }
+
+        void ExpandRuleOrder(int shared)
+        {
+            int count = ruleCounts[shared];
+            if (count == 0) return;
+            int* prefix = ruleOrder + shared * config.Rules;
+            for (int r = shared + 1; r < config.Routes; r++)
+            {
+                if (live.Routes[r].Generation == 0) continue;
+                int* order = ruleOrder + r * config.Rules;
+                for (int i = 0; i < count; i++) order[i] = prefix[i];
+                ruleCounts[r] = count;
+            }
         }
 
         void Age(int r)
