@@ -1,0 +1,130 @@
+name: INP 26 full group-loss correctness only
+on:
+  push:
+    branches: ['ci/26-group-loss-untimed-r2']
+permissions:
+  contents: read
+concurrency:
+  group: inp26-group-untimed-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  compare:
+    if: github.repository == 'IAFahim/inp' && github.event_name == 'push' && github.ref == 'refs/heads/ci/26-group-loss-untimed-r2' && github.event.created == true && github.event.deleted == false && github.event.forced == false && github.event.before == '0000000000000000000000000000000000000000' && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: ${{ github.sha }}
+          path: helper
+          persist-credentials: false
+          fetch-depth: 2
+          submodules: false
+      - name: Admit exact first push and private literals
+        id: admit
+        working-directory: helper
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$RUNNER_OS/$RUNNER_ARCH" = Linux/X64
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git show -s --format=%P HEAD)" = d5c489f080b7f17c5cfe6a2a6afd038ef38ac3de
+          test "$(git rev-parse 'HEAD^1^{tree}')" = a287936e23bfcaa238865477f91b95f67056648a
+          test -z "$(git status --porcelain=v1 --untracked-files=all)"
+          test "$(git diff-tree --no-commit-id --name-status -r HEAD | LC_ALL=C sort)" = "$(printf 'A\t%s\n' \
+            '.github/workflows/inp26-group-loss-untimed.yml' \
+            'eng/diagnostics/inp26-active-group/Program.cs' \
+            'eng/diagnostics/inp26-active-group/GroupLossBench.csproj' \
+            'eng/diagnostics/inp26-active-group/manifest.json' \
+            'eng/diagnostics/inp26-active-group/verify.py' | LC_ALL=C sort)"
+          p=eng/diagnostics/inp26-active-group
+          printf '%s  %s\n' \
+            8a26ca8fe81fda5d2984d38a0a84bc2c72d2f6c8b18804dc87bf8be196a8b24b "$p/Program.cs" \
+            d12bc0f96644e5207c1da49ae3a965775cf98ffdf02c00cd08827633f1f09689 "$p/GroupLossBench.csproj" \
+            548ce6c5ba20ca607112ee7350d6216ad6dcf190511601f3c3888a818d8d82c7 "$p/manifest.json" \
+            f94564bd9c0b7a181fa8211201987929411206ae38079b4582f6195d332905b5 "$p/verify.py" | sha256sum --strict -c -
+          for path in "$GITHUB_WORKSPACE/work" "$RUNNER_TEMP/inp26-group-work" "$RUNNER_TEMP/inp26-group-proof" "$RUNNER_TEMP/inp26-group-sdk"; do
+            test ! -e "$path"
+            test ! -L "$path"
+          done
+          awk '/^MemAvailable:/ {ok=($2>=5450000)} END {exit !ok}' /proc/meminfo
+          df -Pk "$GITHUB_WORKSPACE" | awk 'END {exit !($4>=8388608)}'
+          df -Pk "$RUNNER_TEMP" | awk 'END {exit !($4>=8388608)}'
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: d5c489f080b7f17c5cfe6a2a6afd038ef38ac3de
+          path: work/stock
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          ref: 0d6f3349a86020a3dce171a5c9cbf8ec01495837
+          path: work/fixed
+          persist-credentials: false
+          fetch-depth: 1
+          submodules: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
+        env:
+          DOTNET_INSTALL_DIR: ${{ runner.temp }}/inp26-group-sdk
+        with:
+          dotnet-version: '10.0.405'
+          skip-lts-prepass: true
+          cache: false
+      - name: Full untimed actual public group-loss qualification
+        id: qualify
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -I -B helper/eng/diagnostics/inp26-active-group/verify.py
+      - name: Verify owned sanitized evidence
+        id: seal
+        if: always() && !cancelled() && steps.admit.outcome == 'success'
+        env:
+          STAGE_RESULT: ${{ steps.qualify.outcome }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 -I -B - <<'PY'
+          import hashlib,json,os,pathlib,stat
+          assert __debug__ and os.getuid()!=0
+          r=pathlib.Path(os.environ['RUNNER_TEMP'])
+          w=r/'inp26-group-work'
+          out=r/'inp26-group-proof'
+          def verify(p,directory=False):
+              st=p.lstat()
+              assert p.resolve()==p and st.st_uid==os.getuid()
+              if directory:
+                  assert stat.S_ISDIR(st.st_mode)
+              else:
+                  assert stat.S_ISREG(st.st_mode) and st.st_nlink==1
+              return st
+          a=verify(w,True);b=verify(out,True);assert a.st_dev==b.st_dev
+          owner=out/'owner.json'
+          assert verify(owner).st_size<=4096
+          expected={'schema':1,'head':os.environ['GITHUB_SHA'],'parent':'d5c489f080b7f17c5cfe6a2a6afd038ef38ac3de','runId':os.environ['GITHUB_RUN_ID'],'attempt':1,'workInode':a.st_ino,'outInode':b.st_ino,'device':b.st_dev,'uid':os.getuid()}
+          assert json.loads(owner.read_bytes())==expected and os.environ['GITHUB_RUN_ATTEMPT']=='1'
+          complete={'owner.json','sdk.json','stock-arm.json','fixed-arm.json','terminal.json'}
+          assert not (out/'unresolved-HOLD.json').exists() and not (out/'unresolved-HOLD.json').is_symlink()
+          files={p.name:verify(p).st_size for p in out.iterdir()}
+          assert all(0<n<=4*1024**2 for n in files.values()) and sum(files.values())<=8*1024**2
+          assert set(files)<=complete|{'HOLD.json'} and 'owner.json' in files
+          if os.environ['STAGE_RESULT']=='success':
+              assert set(files)==complete
+              x=json.loads((out/'terminal.json').read_bytes())
+              assert x['status']=='UNTIMED_GROUP_COMPARE_MATCHED' and x['timing'] is False and x['allocationMeasured'] is False
+              assert x['head']==expected['head'] and x['runId']==expected['runId']
+              assert x['ownerSHA256']==hashlib.sha256(owner.read_bytes()).hexdigest()
+              assert x['arms']=={k:hashlib.sha256((out/(k+'-arm.json')).read_bytes()).hexdigest() for k in ('stock','fixed')}
+          else:
+              assert 'terminal.json' not in files and 'HOLD.json' in files
+              assert json.loads((out/'HOLD.json').read_bytes())['status']=='HOLD'
+          print('Verified owned sanitized receipts:',len(files))
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always() && !cancelled() && steps.seal.outcome == 'success'
+        with:
+          name: inp26-group-untimed-${{ github.run_id }}
+          path: ${{ runner.temp }}/inp26-group-proof/*.json
+          if-no-files-found: error
+          retention-days: 3
