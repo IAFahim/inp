@@ -10,6 +10,16 @@ For Timeline windows, install [inp](../Packages/com.iafahim.inp/package.json) an
 }
 ```
 
+In any other project, add all three from Git. Unity doesn't fetch a Git package's own dependencies from Git, so leaving one out stops the install.
+
+```json
+{
+  "com.iafahim.inp": "https://github.com/IAFahim/inp.git?path=/Packages/com.iafahim.inp",
+  "com.tl.unity": "https://github.com/IAFahim/tl.git?path=/unity/com.tl.unity",
+  "com.iafahim.inp.tl": "https://github.com/IAFahim/inp.git?path=/Packages/com.iafahim.inp.tl"
+}
+```
+
 ## Play on a GameObject
 
 1. Create an **inp/Input program** asset with one bound route. Set both generations to 1. Add one check with ID 5, slot 0, route 0, Window 17, Lookback 0, Each Match and a Press step for action 0.
