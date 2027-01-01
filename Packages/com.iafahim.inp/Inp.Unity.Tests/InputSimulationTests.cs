@@ -563,6 +563,120 @@ namespace Inp.UnityHost.Tests
         }
 
         [Test]
+        public void LateWindowExpandsTheSharedOrderInBurst()
+        {
+            program.Limits = new Config
+            {
+                Seats = 1, Routes = 4, Actions = 1, Rules = 5,
+                History = 16, HistoryTicks = 8, Signals = 16
+            };
+            program.Mode = ClockMode.External;
+            program.Routes = new[]
+            {
+                new RouteBinding { Route = 1, Seat = 0, Generation = 1, Target = 51, TargetGeneration = 3 },
+                new RouteBinding { Route = 3, Seat = 0, Generation = 1, Target = 53, TargetGeneration = 3 }
+            };
+            InputCheck Check(uint id, int slot, int priority, uint window = 0) => new InputCheck
+            {
+                Rule = new Rule { Route = -1, Slot = slot, Id = id, Priority = priority,
+                    Window = window, Fire = Fire.EachMatch },
+                Sequence = new[] { Step.Pulse(0) }
+            };
+            program.Checks = new[]
+            {
+                Check(20, 2, 2), Check(10, 0, 1), Check(30, 3, 3),
+                Check(41, 1, -2, 17), Check(44, 4, -1)
+            };
+            Assert.IsNull(program.Validate());
+            Entity mixed = program.Create(manager);
+            Entity local = Entity.Null;
+            try
+            {
+                var explicitChecks = new System.Collections.Generic.List<InputCheck>();
+                foreach (var check in program.Checks)
+                    foreach (var binding in program.Routes)
+                    {
+                        InputCheck copy = check;
+                        copy.Rule.Route = binding.Route;
+                        explicitChecks.Add(copy);
+                    }
+                program.Checks = explicitChecks.ToArray();
+                Assert.IsNull(program.Validate());
+                local = program.Create(manager);
+
+                var rules = manager.GetBuffer<InputRule>(mixed);
+                uint[] ids = { 20, 10, 30, 41, 44 };
+                Assert.AreEqual(ids.Length, rules.Length);
+                for (int i = 0; i < ids.Length; i++)
+                {
+                    Rule rule = rules[i].Value;
+                    Assert.AreEqual(ids[i], rule.Id);
+                    Assert.AreEqual(-1, rule.Route);
+                    Assert.AreEqual(i == 3 ? 17u : 0u, rule.Window);
+                }
+                Assert.AreEqual(10, manager.GetBuffer<InputRule>(local).Length);
+                Assert.AreEqual(1, manager.GetBuffer<InputRule>(local)[0].Value.Route);
+
+                void Prepare(Entity entity, int tick)
+                {
+                    var clock = manager.GetComponentData<InputClock>(entity);
+                    Assert.AreEqual((long)tick, clock.NextTick);
+                    clock.RanInBurst = 0;
+                    manager.SetComponentData(entity, clock);
+                    var windows = manager.GetBuffer<InputWindow>(entity);
+                    windows.Clear();
+                    if (tick == 0)
+                        windows.Add(new InputWindow { Value = new Window
+                            { Route = 3, Id = 17, Start = 0, Activation = 91 } });
+                    Assert.IsTrue(InputSimulation.Enqueue(manager, entity, tick, new InputEvent
+                        { Generation = 1, Value = new Sample { Action = 0, Phase = Phase.Pulse } }));
+                    Assert.IsTrue(InputSimulation.Seal(manager, entity, tick));
+                }
+                for (int tick = 0; tick < 2; tick++)
+                {
+                    Prepare(mixed, tick);
+                    Prepare(local, tick);
+                    Tick();
+                    manager.CompleteAllTrackedJobs();
+                    AssertProviderTick(mixed, tick + 1);
+                    AssertProviderTick(local, tick + 1);
+                    var a = manager.GetBuffer<InputSignal>(mixed);
+                    var b = manager.GetBuffer<InputSignal>(local);
+                    uint[] expected = tick == 0
+                        ? new uint[] { 44, 10, 20, 30, 41, 44, 10, 20, 30 }
+                        : new uint[] { 44, 10, 20, 30, 44, 10, 20, 30 };
+                    Assert.AreEqual(expected.Length, a.Length);
+                    Assert.AreEqual(a.Length, b.Length);
+                    for (int i = 0; i < expected.Length; i++)
+                    {
+                        Signal value = a[i].Value;
+                        Assert.AreEqual(expected[i], value.Id);
+                        Assert.AreEqual(i < 4 ? 1 : 3, value.Route);
+                        Assert.AreEqual(i < 4 ? 51u : 53u, value.Target);
+                        Assert.AreEqual(value.Id == 41 ? 91u : 0u, value.Activation);
+                        Assert.AreEqual((long)tick, value.Tick);
+                        Assert.AreEqual((uint)i, value.Order);
+                        Assert.AreEqual(Phase.Pulse, value.Value.Phase);
+                        Assert.AreEqual(value, b[i].Value);
+                    }
+                    var x = manager.GetComponentData<InputRuntime>(mixed).State;
+                    var y = manager.GetComponentData<InputRuntime>(local).State;
+                    Assert.AreEqual(x.Digest(), y.Digest());
+                    Assert.AreEqual(tick + 1, x.HistoryCount(1));
+                    Assert.AreEqual(tick + 1, x.HistoryCount(3));
+                    Assert.AreEqual(0, manager.GetBuffer<QueuedInput>(mixed).Length);
+                    Assert.AreEqual(0, manager.GetBuffer<QueuedInput>(local).Length);
+                }
+                TestContext.WriteLine("Inp26NativeMixedOrder prefix=3 bound=2 open=9 closed=8 burst=1 parity=equal");
+            }
+            finally
+            {
+                if (local != Entity.Null) InputSimulation.Destroy(manager, local);
+                InputSimulation.Destroy(manager, mixed);
+            }
+        }
+
+        [Test]
         public void AWindowActivatesOnlyItsRouteAndAllowsBufferedPresses()
         {
             program.Checks[0].Rule.Window = 7;
