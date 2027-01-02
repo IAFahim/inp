@@ -335,8 +335,9 @@ namespace Inp.UnityHost.Tests
             }
         }
 
-        [Test]
-        public unsafe void PriorLocalSnapshotVersionIsRejectedBeforeChangingTheEcsHost()
+        [TestCase(0x494E500000000001UL)]
+        [TestCase(0x494E500000000002UL)]
+        public unsafe void PriorLocalSnapshotVersionIsRejectedBeforeChangingTheEcsHost(ulong priorVersion)
         {
             program.Blocks = new[]
             {
@@ -367,6 +368,7 @@ namespace Inp.UnityHost.Tests
                 void* data = image.GetUnsafePtr();
                 Assert.IsTrue(captured.Capture(data, image.Length, 99));
                 ulong currentVersion = *(ulong*)data;
+                Assert.AreEqual(0x494E500000000003UL, currentVersion);
 
                 var input = new InputEvent { Generation = 1, Value = Sample.Button(1, true) };
                 Assert.IsTrue(InputSimulation.Enqueue(manager, entity, 1, input));
@@ -380,10 +382,16 @@ namespace Inp.UnityHost.Tests
                 input.Value = Sample.Button(1, false);
                 Assert.IsTrue(InputSimulation.Enqueue(manager, entity, 2, input));
 
-                *(ulong*)data = 0x494E500000000001UL;
+                var pendingClock = manager.GetComponentData<InputClock>(entity);
+                *(ulong*)data = priorVersion;
                 Assert.IsFalse(live.CanRestore(data, image.Length, 99));
                 Assert.IsFalse(InputSimulation.Restore(manager, entity, data, image.Length, 99));
                 AssertProviderTick(entity, 2);
+                var unchangedClock = manager.GetComponentData<InputClock>(entity);
+                Assert.AreEqual(pendingClock.Mode, unchangedClock.Mode);
+                Assert.AreEqual(pendingClock.QueueCapacity, unchangedClock.QueueCapacity);
+                Assert.AreEqual(pendingClock.Ready, unchangedClock.Ready);
+                Assert.AreEqual(pendingClock.Overflow, unchangedClock.Overflow);
                 Assert.AreEqual(digest, manager.GetComponentData<InputRuntime>(entity).State.Digest());
                 Assert.AreEqual(1, manager.GetBuffer<InputSignal>(entity).Length);
                 Assert.AreEqual(12u, manager.GetBuffer<InputSignal>(entity)[0].Value.Id);
@@ -406,6 +414,147 @@ namespace Inp.UnityHost.Tests
                 Assert.AreEqual(1, held.Held);
                 Assert.AreEqual(0L, held.HeldSince);
                 Assert.AreEqual(1, replay.HistoryCount(0));
+            }
+            finally
+            {
+                InputSimulation.Destroy(manager, entity);
+            }
+        }
+
+        [TestCase(true, -1, false)]
+        [TestCase(true, -1, true)]
+        [TestCase(false, -1, false)]
+        [TestCase(true, 1, false)]
+        [TestCase(true, 1, true)]
+        [TestCase(true, 2, false)]
+        public unsafe void SeparateWindowGroupsRetainEligibleReleaseWhenReusingSlotsInBurst(
+            bool reuseSlot, int resetTick, bool reverse)
+        {
+            program.Mode = ClockMode.External;
+            int newSlot = reuseSlot ? 1 : 2;
+            program.Checks = new[]
+            {
+                new InputCheck
+                {
+                    Rule = new Rule { Route = 0, Slot = 0, Id = 11, Group = 7, Priority = -1,
+                        Window = 10, End = 1, Fire = Fire.EachMatch },
+                    Sequence = new[] { Step.Pulse(1) }
+                },
+                new InputCheck
+                {
+                    Rule = new Rule { Route = 0, Slot = 1, Id = 12, Group = 7,
+                        Window = 10, End = 1, Lookback = 2, Fire = Fire.OnRise },
+                    Sequence = new[] { Step.Release(0, 1) }
+                },
+                new InputCheck
+                {
+                    Rule = new Rule { Route = 0, Slot = newSlot, Id = 13, Group = 9,
+                        Window = 20, End = 2, Lookback = 4, Fire = Fire.OnRise,
+                        Outcome = Outcome.Play, Argument = 17 },
+                    Sequence = new[] { Step.Release(0, 1) }
+                }
+            };
+            if (reverse) System.Array.Reverse(program.Checks);
+            if (resetTick >= 0)
+                program.Blocks = new[] { new Block { Route = 0, Slot = 1, Action = -1,
+                    Kind = BlockKind.Reset, Start = resetTick, End = resetTick + 1 } };
+            Assert.IsNull(program.Validate());
+
+            Entity entity = program.Create(manager);
+            var oldWindow = new InputWindow { Value = new Window { Route = 0, Id = 10,
+                Activation = 91, Start = 2 } };
+            var nextWindow = new InputWindow { Value = new Window { Route = 0, Id = 20,
+                Activation = 92, Start = 3 } };
+            try
+            {
+                for (int tick = 0; tick < 3; tick++)
+                {
+                    if (tick == 2) manager.GetBuffer<InputWindow>(entity).Add(oldWindow);
+                    var input = tick < 2 ? Edge(tick == 0) :
+                        new InputEvent { Generation = 1, Value = new Sample { Action = 1, Phase = Phase.Pulse } };
+                    Assert.IsTrue(InputSimulation.Enqueue(manager, entity, tick, input));
+                    Assert.IsTrue(InputSimulation.Seal(manager, entity, tick));
+                    Tick();
+                    AssertProviderTick(entity, tick + 1);
+                    Assert.AreEqual(0, manager.GetBuffer<QueuedInput>(entity).Length);
+                    var signals = manager.GetBuffer<InputSignal>(entity);
+                    Assert.AreEqual(tick == 2 ? 1 : 0, signals.Length);
+                    if (tick == 2)
+                    {
+                        Assert.AreEqual(11u, signals[0].Value.Id);
+                        Assert.AreEqual(0, signals[0].Value.Route);
+                        Assert.AreEqual(91u, signals[0].Value.Activation);
+                        Assert.AreEqual(2L, signals[0].Value.Tick);
+                        Assert.AreEqual(0u, signals[0].Value.Order);
+                        Assert.AreEqual(Phase.Pulse, signals[0].Value.Value.Phase);
+                    }
+                }
+
+                var before = manager.GetComponentData<InputRuntime>(entity).State;
+                using var image = new NativeArray<byte>((int)before.SnapshotBytes, Allocator.Temp);
+                Assert.IsTrue(before.Capture(image.GetUnsafePtr(), image.Length, 99));
+                ulong boundaryDigest = before.Digest();
+                ulong replayDigest = 0;
+                for (int attempt = 0; attempt < 2; attempt++)
+                {
+                    if (attempt != 0)
+                    {
+                        Assert.IsTrue(InputSimulation.Restore(manager, entity, image.GetUnsafePtr(), image.Length, 99));
+                        Assert.AreEqual(3L, manager.GetComponentData<InputClock>(entity).NextTick);
+                        Assert.AreEqual(boundaryDigest, manager.GetComponentData<InputRuntime>(entity).State.Digest());
+                        Assert.AreEqual(0, manager.GetBuffer<InputSignal>(entity).Length);
+                        Assert.AreEqual(0, manager.GetBuffer<QueuedInput>(entity).Length);
+                    }
+
+                    var windows = manager.GetBuffer<InputWindow>(entity);
+                    windows.Clear();
+                    windows.Add(oldWindow);
+                    windows.Add(nextWindow);
+                    Assert.IsTrue(InputSimulation.Seal(manager, entity, 3));
+                    Tick();
+                    AssertProviderTick(entity, 4);
+
+                    var signals = manager.GetBuffer<InputSignal>(entity);
+                    int expected = resetTick == 2 ? 0 : 1;
+                    Assert.AreEqual(expected, signals.Length);
+                    if (expected == 1)
+                    {
+                        Signal signal = signals[0].Value;
+                        Assert.AreEqual(13u, signal.Id);
+                        Assert.AreEqual(newSlot, signal.Slot);
+                        Assert.AreEqual(0, signal.Route);
+                        Assert.AreEqual(3L, signal.Tick);
+                        Assert.AreEqual(92u, signal.Activation);
+                        Assert.AreEqual(50u, signal.Target);
+                        Assert.AreEqual(3u, signal.TargetGeneration);
+                        Assert.AreEqual(0, signal.Seat);
+                        Assert.AreEqual(1u, signal.Generation);
+                        Assert.AreEqual(0u, signal.Order);
+                        Assert.AreEqual(Phase.Up, signal.Value.Phase);
+                        Assert.AreEqual(0, signal.Value.Action);
+                        Assert.AreEqual(Outcome.Play, signal.Outcome);
+                        Assert.AreEqual(17, signal.Argument);
+                    }
+
+                    var state = manager.GetComponentData<InputRuntime>(entity).State;
+                    for (int route = 0; route < 2; route++)
+                    {
+                        Assert.AreEqual(3, state.HistoryCount(route));
+                        Assert.IsTrue(state.TryHistory(route, 1, out var release));
+                        Assert.AreEqual(1L, release.Tick);
+                        Assert.AreEqual(Phase.Up, release.Value.Phase);
+                        Assert.AreEqual(0, release.Consumed);
+                        Assert.AreEqual(0L, release.HeldSince);
+                    }
+
+                    Assert.IsTrue(InputSimulation.Seal(manager, entity, 4));
+                    Tick();
+                    AssertProviderTick(entity, 5);
+                    Assert.AreEqual(0, manager.GetBuffer<InputSignal>(entity).Length);
+                    ulong digest = manager.GetComponentData<InputRuntime>(entity).State.Digest();
+                    if (attempt == 0) replayDigest = digest;
+                    else Assert.AreEqual(replayDigest, digest);
+                }
             }
             finally
             {

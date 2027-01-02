@@ -30,16 +30,23 @@ namespace Inp
                         Seen = 1, TerminalTick = -1, Floor = m.Floor
                     };
                 }
+                long floor = m.Floor;
+                if (m.GroupDiscardAge != 0)
+                {
+                    long discarded = tick - (m.GroupDiscardAge - 1L);
+                    if (floor < discarded) floor = discarded;
+                    m.GroupDiscardAge = m.GroupDiscardAge < config.HistoryTicks ? m.GroupDiscardAge + 1 : 0;
+                }
                 m.LastSeen = tick;
                 m.WonGroup = 0;
                 if (rule.Fire == Fire.Once && m.Fired != 0) continue;
                 long earliest = tick - rule.Lookback;
-                if (earliest < m.Floor) earliest = m.Floor;
+                if (earliest < floor) earliest = floor;
                 bool lostGroup = rule.Group != 0 && GroupTaken(rule.Group, frame.Rules, order, memories, i);
                 if (lostGroup)
                 {
                     m.Pending = 0;
-                    m.Floor = tick + 1;
+                    m.GroupDiscardAge = 1;
                     if (rule.Fire != Fire.OnRise) continue;
                 }
                 if (Masked(route, steps, rule.StepCount))

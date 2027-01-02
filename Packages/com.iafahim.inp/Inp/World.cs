@@ -31,6 +31,7 @@ namespace Inp
             public int WonGroup;
             public uint Activation, TerminalOrder, Id;
             public byte Seen, Fired, True, Pending;
+            public int GroupDiscardAge;
         }
 
         struct Bank
